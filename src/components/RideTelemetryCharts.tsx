@@ -1,0 +1,358 @@
+import { motion } from 'motion/react';
+import { useMemo, useState } from 'react';
+import type { Language } from '@/src/i18n/translations';
+import type { GpsPoint } from '@/src/types/ride';
+
+interface RideTelemetryChartsProps {
+  points: GpsPoint[];
+  lang: Language;
+  activeIndex?: number;
+  onChangeActiveIndex?: (index: number) => void;
+  chartKey?: string;
+}
+
+interface SeriesConfig {
+  id: 'speed' | 'cadence' | 'altitude';
+  titleZh: string;
+  titleEn: string;
+  unit: string;
+  color: string;
+  decimals: number;
+  summaryMode: 'avgMax' | 'minMax';
+  extract: (p: GpsPoint) => number | null;
+}
+
+const SERIES_CONFIGS: SeriesConfig[] = [
+  {
+    id: 'speed',
+    titleZh: '速度',
+    titleEn: 'Speed',
+    unit: 'km/h',
+    color: '#FC4C02',
+    decimals: 1,
+    summaryMode: 'avgMax',
+    extract: (p) => (p.speed !== null && p.speed >= 0 ? p.speed * 3.6 : null),
+  },
+  {
+    id: 'cadence',
+    titleZh: '踏频',
+    titleEn: 'Cadence',
+    unit: 'rpm',
+    color: '#0EA5E9',
+    decimals: 0,
+    summaryMode: 'avgMax',
+    extract: (p) => (p.cadence !== null && p.cadence >= 0 ? p.cadence : null),
+  },
+  {
+    id: 'altitude',
+    titleZh: '海拔',
+    titleEn: 'Elevation',
+    unit: 'm',
+    color: '#10B981',
+    decimals: 0,
+    summaryMode: 'minMax',
+    extract: (p) => p.altitude,
+  },
+];
+
+function buildSmoothPath(pts: { x: number; y: number }[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const midX = ((prev.x + curr.x) / 2).toFixed(1);
+    const midY = ((prev.y + curr.y) / 2).toFixed(1);
+    d += ` Q${prev.x.toFixed(1)},${prev.y.toFixed(1)} ${midX},${midY}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+  return d;
+}
+
+export function RideTelemetryCharts({
+  points,
+  lang,
+  activeIndex: controlledIndex,
+  onChangeActiveIndex,
+  chartKey = 'ride',
+}: RideTelemetryChartsProps) {
+  const [internalIndex, setInternalIndex] = useState(0);
+  const currentIndex = controlledIndex ?? internalIndex;
+
+  const setActiveIndex = (idx: number) => {
+    const clamped = Math.max(0, Math.min(points.length - 1, idx));
+    if (onChangeActiveIndex) {
+      onChangeActiveIndex(clamped);
+    } else {
+      setInternalIndex(clamped);
+    }
+  };
+
+  // Downsample chart rendering to max 140 points for crisp, smooth SVG curve animation
+  const sampled = useMemo(() => {
+    if (points.length === 0) return [];
+    const maxPts = 140;
+    if (points.length <= maxPts) {
+      return points.map((p, origIndex) => ({ point: p, origIndex }));
+    }
+    const step = (points.length - 1) / (maxPts - 1);
+    const arr: { point: GpsPoint; origIndex: number }[] = [];
+    for (let i = 0; i < maxPts; i++) {
+      const idx = Math.round(i * step);
+      arr.push({ point: points[idx], origIndex: idx });
+    }
+    return arr;
+  }, [points]);
+
+  const seriesModels = useMemo(() => {
+    const w = 360;
+    const h = 76;
+    const padY = 8;
+
+    return SERIES_CONFIGS.map((cfg) => {
+      const rawValues = sampled.map((item) => cfg.extract(item.point));
+      const valid = rawValues.filter((v): v is number => v !== null && Number.isFinite(v));
+
+      if (valid.length < 2) {
+        return { cfg, hasData: false as const };
+      }
+
+      const minVal = Math.min(...valid);
+      const maxVal = Math.max(...valid);
+      const avgVal = valid.reduce((a, b) => a + b, 0) / valid.length;
+      const span = Math.max(maxVal - minVal, cfg.id === 'altitude' ? 5 : 2);
+
+      const coords: { x: number; y: number; value: number; origIndex: number }[] = [];
+      let lastKnown = valid[0];
+      for (let i = 0; i < sampled.length; i++) {
+        const v = rawValues[i];
+        if (v !== null && Number.isFinite(v)) {
+          lastKnown = v;
+        }
+        const x = sampled.length > 1 ? (i / (sampled.length - 1)) * w : w / 2;
+        const norm = (lastKnown - minVal) / span;
+        const y = h - padY - norm * (h - padY * 2);
+        coords.push({ x, y, value: lastKnown, origIndex: sampled[i].origIndex });
+      }
+
+      const linePath = buildSmoothPath(coords);
+      const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+
+      // Locate nearest sampled point to currentIndex
+      let activeSampleIdx = 0;
+      let minDiff = Infinity;
+      for (let i = 0; i < coords.length; i++) {
+        const diff = Math.abs(coords[i].origIndex - currentIndex);
+        if (diff < minDiff) {
+          minDiff = diff;
+          activeSampleIdx = i;
+        }
+      }
+
+      const activeCoord = coords[activeSampleIdx];
+      const exactPoint = points[Math.min(currentIndex, points.length - 1)];
+      const exactVal = exactPoint ? cfg.extract(exactPoint) : null;
+
+      return {
+        cfg,
+        hasData: true as const,
+        w,
+        h,
+        minVal,
+        maxVal,
+        avgVal,
+        linePath,
+        areaPath,
+        activeCoord,
+        displayVal: exactVal ?? activeCoord?.value ?? null,
+      };
+    });
+  }, [currentIndex, points, sampled]);
+
+  if (points.length < 2) {
+    return null;
+  }
+
+  const handleScrub = (clientX: number, rect: DOMRect) => {
+    if (points.length < 2 || rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    setActiveIndex(Math.round(ratio * (points.length - 1)));
+  };
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {seriesModels.map((model, idx) => {
+        const { cfg } = model;
+        const title = lang === 'zh' ? cfg.titleZh : cfg.titleEn;
+
+        if (!model.hasData) {
+          return (
+            <div
+              key={cfg.id}
+              className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F1319] border border-slate-200/80 dark:border-slate-800/90 flex flex-col justify-between min-h-[124px]"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {title}
+                </span>
+                <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
+              </div>
+              <div className="text-[11px] text-slate-400 dark:text-slate-500 py-5 text-center">
+                {lang === 'zh' ? `暂无${cfg.titleZh}数据` : `No ${cfg.titleEn.toLowerCase()} data`}
+              </div>
+            </div>
+          );
+        }
+
+        const gradId = `telemetry-grad-${cfg.id}-${chartKey}`;
+        const fmt = (val: number | null) =>
+          val !== null ? val.toFixed(cfg.decimals) : '—';
+
+        return (
+          <div
+            key={cfg.id}
+            className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F1319] border border-slate-200/80 dark:border-slate-800/90 flex flex-col gap-2"
+          >
+            {/* Header with live scrubbed value */}
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: cfg.color }}
+                />
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {title}
+                </span>
+              </div>
+              <div className="tabular-nums text-sm font-bold text-slate-900 dark:text-white">
+                {fmt(model.displayVal)}
+                <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 ml-1">
+                  {cfg.unit}
+                </span>
+              </div>
+            </div>
+
+            {/* Interactive Animated SVG Curve */}
+            <div
+              className="relative h-[76px] w-full cursor-ew-resize select-none touch-none"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                handleScrub(e.clientX, e.currentTarget.getBoundingClientRect());
+              }}
+              onPointerMove={(e) => {
+                if (e.buttons !== 1 && e.pointerType === 'mouse') return;
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                handleScrub(e.clientX, e.currentTarget.getBoundingClientRect());
+              }}
+            >
+              <svg
+                viewBox={`0 0 ${model.w} ${model.h}`}
+                preserveAspectRatio="none"
+                className="w-full h-full overflow-visible"
+              >
+                <defs>
+                  <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={cfg.color} stopOpacity="0.28" />
+                    <stop offset="100%" stopColor={cfg.color} stopOpacity="0.01" />
+                  </linearGradient>
+                </defs>
+
+                {/* Subtle horizontal baseline guides */}
+                <line
+                  x1="0"
+                  y1={model.h - 8}
+                  x2={model.w}
+                  y2={model.h - 8}
+                  stroke="currentColor"
+                  className="text-slate-200 dark:text-slate-800"
+                  strokeWidth="0.75"
+                  strokeDasharray="3 3"
+                />
+
+                {/* Animated Area Fill */}
+                <motion.path
+                  key={`area-${chartKey}-${points.length}`}
+                  d={model.areaPath}
+                  fill={`url(#${gradId})`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.5, delay: idx * 0.08 }}
+                />
+
+                {/* Animated Dynamic Line */}
+                <motion.path
+                  key={`line-${chartKey}-${points.length}`}
+                  d={model.linePath}
+                  fill="none"
+                  stroke={cfg.color}
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  initial={{ pathLength: 0, opacity: 0.4 }}
+                  animate={{ pathLength: 1, opacity: 1 }}
+                  transition={{ duration: 0.75, delay: idx * 0.08, ease: 'easeOut' }}
+                />
+
+                {/* Active Scrubbing Indicator */}
+                {model.activeCoord && (
+                  <>
+                    <line
+                      x1={model.activeCoord.x}
+                      y1="0"
+                      x2={model.activeCoord.x}
+                      y2={model.h}
+                      stroke={cfg.color}
+                      strokeOpacity="0.55"
+                      strokeWidth="1.2"
+                      strokeDasharray="2.5 2.5"
+                    />
+                    <circle
+                      cx={model.activeCoord.x}
+                      cy={model.activeCoord.y}
+                      r="6"
+                      fill={cfg.color}
+                      fillOpacity="0.2"
+                    />
+                    <circle
+                      cx={model.activeCoord.x}
+                      cy={model.activeCoord.y}
+                      r="3.2"
+                      fill={cfg.color}
+                      stroke="#FFFFFF"
+                      strokeWidth="1.5"
+                    />
+                  </>
+                )}
+              </svg>
+            </div>
+
+            {/* Compact Summary Footer */}
+            <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+              {cfg.summaryMode === 'avgMax' ? (
+                <>
+                  <span>
+                    {lang === 'zh' ? '均' : 'Avg'} {fmt(model.avgVal)}
+                  </span>
+                  <span>
+                    {lang === 'zh' ? '极' : 'Max'} {fmt(model.maxVal)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {lang === 'zh' ? '低' : 'Min'} {fmt(model.minVal)}
+                  </span>
+                  <span>
+                    {lang === 'zh' ? '高' : 'Max'} {fmt(model.maxVal)}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

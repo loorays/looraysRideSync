@@ -1,0 +1,284 @@
+import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
+import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
+import type { AppSettings, ParsedFitData, RideRecord, UploadStatus } from '@/src/types/ride';
+
+const IDB_NAME = 'ridesync_sqlite_store';
+const IDB_STORE = 'sqlite_blobs';
+const IDB_KEY = 'main_db_v1';
+
+let sqlPromise: Promise<SqlJsStatic> | null = null;
+let dbInstance: Database | null = null;
+let initPromise: Promise<Database> | null = null;
+
+function openIdb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadSavedDbBytes(): Promise<Uint8Array | null> {
+  try {
+    const idb = await openIdb();
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(IDB_KEY);
+      req.onsuccess = () => {
+        const res = req.result;
+        resolve(res instanceof Uint8Array ? res : null);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function persistDbBytes(bytes: Uint8Array): Promise<void> {
+  try {
+    const idb = await openIdb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.put(bytes, IDB_KEY);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('Failed to persist SQLite snapshot to IndexedDB:', err);
+  }
+}
+
+function createSchema(db: Database): void {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS rides (
+      id TEXT PRIMARY KEY,
+      file_name TEXT NOT NULL,
+      file_uri TEXT NOT NULL,
+      file_size INTEGER NOT NULL,
+      sha256 TEXT NOT NULL UNIQUE,
+      ride_time TEXT,
+      distance_meters REAL,
+      moving_time_seconds REAL,
+      imported_at TEXT NOT NULL,
+      status TEXT NOT NULL,
+      parsed_data_json TEXT,
+      source TEXT NOT NULL
+    );
+  `);
+
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_rides_imported_at ON rides(imported_at DESC);
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+}
+
+export async function getSqliteDb(): Promise<Database> {
+  if (dbInstance) return dbInstance;
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    if (!sqlPromise) {
+      sqlPromise = initSqlJs({
+        locateFile: () => wasmUrl,
+      });
+    }
+    const SQL = await sqlPromise;
+    const saved = await loadSavedDbBytes();
+    const db = saved ? new SQL.Database(saved) : new SQL.Database();
+    createSchema(db);
+    dbInstance = db;
+    return db;
+  })();
+
+  return initPromise;
+}
+
+async function flushDb(db: Database): Promise<void> {
+  const bytes = db.export();
+  await persistDbBytes(bytes);
+}
+
+export async function findRideBySha256(sha256: string): Promise<RideRecord | null> {
+  const db = await getSqliteDb();
+  const stmt = db.prepare('SELECT * FROM rides WHERE sha256 = ? LIMIT 1');
+  stmt.bind([sha256]);
+  if (!stmt.step()) {
+    stmt.free();
+    return null;
+  }
+  const row = stmt.getAsObject();
+  stmt.free();
+  return mapRowToRide(row);
+}
+
+export async function listAllRides(): Promise<RideRecord[]> {
+  const db = await getSqliteDb();
+  const res = db.exec(
+    'SELECT * FROM rides ORDER BY COALESCE(ride_time, imported_at) DESC, imported_at DESC'
+  );
+  if (res.length === 0) return [];
+  const { columns, values } = res[0];
+  return values.map((vals) => {
+    const obj: Record<string, unknown> = {};
+    columns.forEach((col, i) => {
+      obj[col] = vals[i];
+    });
+    return mapRowToRide(obj);
+  });
+}
+
+export async function insertRideRecord(ride: RideRecord): Promise<void> {
+  const db = await getSqliteDb();
+  db.run(
+    `INSERT INTO rides (
+      id, file_name, file_uri, file_size, sha256,
+      ride_time, distance_meters, moving_time_seconds,
+      imported_at, status, parsed_data_json, source
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      ride.id,
+      ride.fileName,
+      ride.fileUri,
+      ride.fileSize,
+      ride.sha256,
+      ride.rideTime,
+      ride.distanceMeters,
+      ride.movingTimeSeconds,
+      ride.importedAt,
+      ride.status,
+      ride.parsedData ? JSON.stringify(ride.parsedData) : null,
+      ride.source,
+    ]
+  );
+  await flushDb(db);
+}
+
+export async function updateRideStatus(id: string, status: UploadStatus): Promise<void> {
+  const db = await getSqliteDb();
+  db.run('UPDATE rides SET status = ? WHERE id = ?', [status, id]);
+  await flushDb(db);
+}
+
+export async function updateRideParsedData(
+  id: string,
+  parsedData: ParsedFitData,
+  status: UploadStatus
+): Promise<void> {
+  const db = await getSqliteDb();
+  db.run(
+    `UPDATE rides
+     SET ride_time = ?, distance_meters = ?, moving_time_seconds = ?, status = ?, parsed_data_json = ?
+     WHERE id = ?`,
+    [
+      parsedData.rideTime,
+      parsedData.distanceMeters,
+      parsedData.movingTimeSeconds,
+      status,
+      JSON.stringify(parsedData),
+      id,
+    ]
+  );
+  await flushDb(db);
+}
+
+// Deletes only the SQLite local index entry. Never deletes user's original external FIT files.
+export async function deleteRideIndexRecord(id: string): Promise<void> {
+  const db = await getSqliteDb();
+  db.run('DELETE FROM rides WHERE id = ?', [id]);
+  await flushDb(db);
+}
+
+export async function clearAllRideIndexRecords(): Promise<void> {
+  const db = await getSqliteDb();
+  db.run('DELETE FROM rides');
+  await flushDb(db);
+}
+
+const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark',
+  language: 'zh',
+  authorizedFolderLabel: null,
+  authorizedFolderUri: null,
+  autoScanOnLaunch: true,
+  lastScanAt: null,
+  selectedRideId: null,
+};
+
+export async function loadAppSettings(): Promise<AppSettings> {
+  const db = await getSqliteDb();
+  const res = db.exec("SELECT value FROM app_settings WHERE key = 'settings' LIMIT 1");
+  if (res.length === 0 || res[0].values.length === 0) {
+    return DEFAULT_SETTINGS;
+  }
+  try {
+    const parsed = JSON.parse(String(res[0].values[0][0])) as Partial<AppSettings>;
+    return { ...DEFAULT_SETTINGS, ...parsed };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function saveAppSettings(settings: AppSettings): Promise<void> {
+  const db = await getSqliteDb();
+  db.run(
+    `INSERT INTO app_settings (key, value) VALUES ('settings', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [JSON.stringify(settings)]
+  );
+  await flushDb(db);
+}
+
+export async function getSqliteStats(): Promise<{ recordCount: number; dbBytes: number }> {
+  const db = await getSqliteDb();
+  const res = db.exec('SELECT COUNT(*) FROM rides');
+  const count = res.length > 0 ? Number(res[0].values[0][0]) : 0;
+  const bytes = db.export().byteLength;
+  return { recordCount: count, dbBytes: bytes };
+}
+
+function mapRowToRide(row: Record<string, unknown>): RideRecord {
+  let parsedData: ParsedFitData | null = null;
+  if (typeof row.parsed_data_json === 'string' && row.parsed_data_json.length > 0) {
+    try {
+      parsedData = JSON.parse(row.parsed_data_json) as ParsedFitData;
+    } catch {
+      parsedData = null;
+    }
+  }
+
+  return {
+    id: String(row.id),
+    fileName: String(row.file_name),
+    fileUri: String(row.file_uri),
+    fileSize: Number(row.file_size),
+    sha256: String(row.sha256),
+    rideTime: row.ride_time ? String(row.ride_time) : null,
+    distanceMeters:
+      row.distance_meters !== null && row.distance_meters !== undefined
+        ? Number(row.distance_meters)
+        : null,
+    movingTimeSeconds:
+      row.moving_time_seconds !== null && row.moving_time_seconds !== undefined
+        ? Number(row.moving_time_seconds)
+        : null,
+    importedAt: String(row.imported_at),
+    status: String(row.status) as UploadStatus,
+    parsedData,
+    source: String(row.source) as RideRecord['source'],
+  };
+}

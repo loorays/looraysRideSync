@@ -1,0 +1,6 @@
+{
+  "name": "RideSync",
+  "description": "A Simple Cycling FIT Transfer App — Receive Onelap FIT files, parse cycling telemetry, and upload seamlessly to Strava via Smart Web Upload.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
