@@ -562,13 +562,23 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
 
   return (
     <div className="relative w-full overflow-hidden select-none pb-7 sm:pb-6">
+      {/* Soft warm studio curved backdrop glow in light mode */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-[28px] bg-[radial-gradient(ellipse_75%_80%_at_78%_30%,rgba(248,229,219,0.52),transparent_68%)] dark:hidden"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-5 inset-x-4 h-8 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(15,23,42,0.06),transparent_72%)] dark:hidden"
+      />
+
       {/* Large Centered Frameless Bike Stage — maximized scale clipped cleanly inside container */}
       {webglUnavailable ? (
-        <div className="w-full max-w-[780px] mx-auto h-[250px] sm:h-[310px] lg:h-[340px] flex items-center justify-center overflow-hidden">
+        <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] flex items-center justify-center overflow-hidden">
           <RoadBikeFallbackSvg />
         </div>
       ) : (
-        <div className="relative w-full max-w-[780px] mx-auto h-[250px] sm:h-[310px] lg:h-[340px] overflow-hidden">
+        <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] overflow-hidden">
           <div ref={mountRef} className="w-full h-full overflow-hidden" />
 
           {contextLost && (
@@ -581,13 +591,13 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
 
       {/* Subtle Drag Hint at Top-Right */}
       {!hasInteracted && !contextLost && !webglUnavailable && (
-        <div className="pointer-events-none absolute top-1 right-0 text-[10px] sm:text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
+        <div className="pointer-events-none absolute top-1 right-1 text-[10px] sm:text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
           {lang === 'zh' ? '拖动旋转' : 'Drag to rotate'}
         </div>
       )}
 
       {/* Bottom Row: '喜德盛' left-aligned, 'XDS AD300' right-aligned */}
-      <div className="absolute bottom-0 inset-x-0 max-w-full">
+      <div className="relative z-10 max-w-full">
         <RoadBikeInfoLabel lang={lang} />
       </div>
     </div>

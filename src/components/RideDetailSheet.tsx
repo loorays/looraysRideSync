@@ -40,13 +40,14 @@ export function RideDetailSheet({
   onSelectForUpload,
   onDeleteIndexOnly,
 }: RideDetailSheetProps) {
-  const [activeTrackIndex, setActiveTrackIndex] = useState(0);
-
   const gpsTrack = ride?.parsedData?.gpsTrack ?? [];
+  const [activeTrackIndex, setActiveTrackIndex] = useState(() =>
+    Math.max(0, gpsTrack.length - 1)
+  );
 
   useEffect(() => {
-    setActiveTrackIndex(0);
-  }, [ride?.id]);
+    setActiveTrackIndex(Math.max(0, (ride?.parsedData?.gpsTrack?.length ?? 1) - 1));
+  }, [ride?.id, ride?.parsedData?.gpsTrack?.length]);
 
   const {
     locationInfo,

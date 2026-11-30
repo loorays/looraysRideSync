@@ -210,7 +210,7 @@ export async function clearAllRideIndexRecords(): Promise<void> {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'dark',
+  theme: 'light',
   language: 'zh',
   authorizedFolderLabel: null,
   authorizedFolderUri: null,
@@ -227,7 +227,27 @@ export async function loadAppSettings(): Promise<AppSettings> {
   }
   try {
     const parsed = JSON.parse(String(res[0].values[0][0])) as Partial<AppSettings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+
+    // Ensure one-time migration to the new Light-first UI default while preserving subsequent user choices
+    const migRes = db.exec(
+      "SELECT value FROM app_settings WHERE key = 'theme_light_default_v1' LIMIT 1"
+    );
+    const alreadyMigrated = migRes.length > 0 && migRes[0].values.length > 0;
+    if (!alreadyMigrated) {
+      merged.theme = 'light';
+      db.run(
+        "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('theme_light_default_v1', '1')"
+      );
+      db.run(
+        `INSERT INTO app_settings (key, value) VALUES ('settings', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [JSON.stringify(merged)]
+      );
+      await flushDb(db);
+    }
+
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }

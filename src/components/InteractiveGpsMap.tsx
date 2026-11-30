@@ -218,7 +218,7 @@ function getLabelOverlayUrl(
 
 function useIsDarkMode(): boolean {
   const [isDark, setIsDark] = useState(() =>
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
   );
 
   useEffect(() => {
@@ -298,7 +298,12 @@ export function InteractiveGpsMap({
       return false;
     }
   });
-  const [internalIndex, setInternalIndex] = useState<number>(0);
+  const [internalIndex, setInternalIndex] = useState<number>(() =>
+    Math.max(0, points.length - 1)
+  );
+  useEffect(() => {
+    setInternalIndex(Math.max(0, points.length - 1));
+  }, [points.length]);
   const [providerStep, setProviderStep] = useState(0);
   const [failedTiles, setFailedTiles] = useState<Record<string, boolean>>({});
   const dragRef = useRef<{
@@ -1115,7 +1120,7 @@ export function InteractiveGpsMap({
 
       {/* Synchronized Scrubber Slider + Live Point Telemetry */}
       {interactive && (
-        <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50 dark:bg-[#0F1319] border border-slate-200/90 dark:border-slate-800/90 space-y-3">
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#FAF8F7] dark:bg-[#0F1319] border border-black/[0.04] dark:border-slate-800/90 space-y-3">
           <input
             type="range"
             min={0}

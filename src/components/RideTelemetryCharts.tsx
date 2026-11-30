@@ -78,7 +78,9 @@ export function RideTelemetryCharts({
   onChangeActiveIndex,
   chartKey = 'ride',
 }: RideTelemetryChartsProps) {
-  const [internalIndex, setInternalIndex] = useState(0);
+  const [internalIndex, setInternalIndex] = useState(() =>
+    Math.max(0, points.length - 1)
+  );
   const currentIndex = controlledIndex ?? internalIndex;
 
   const setActiveIndex = (idx: number) => {

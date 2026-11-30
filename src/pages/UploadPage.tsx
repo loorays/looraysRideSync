@@ -73,7 +73,7 @@ export function UploadPage({
       </h1>
 
       {selectedRide ? (
-        <section className="p-5 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 space-y-5">
+        <section className="p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="flex items-start gap-3.5 min-w-0">
               <div className="w-11 h-11 rounded-xl bg-[#FC4C02]/10 text-[#FC4C02] flex items-center justify-center shrink-0">
@@ -271,7 +271,7 @@ export function UploadPage({
           </div>
         </section>
       ) : (
-        <section className="p-8 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 text-center space-y-4">
+        <section className="p-8 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none text-center space-y-4">
           <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
             {t.upload.noFileSelected}
           </p>

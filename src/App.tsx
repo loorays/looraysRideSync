@@ -53,12 +53,18 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0B0D10] text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#FAF8F7] dark:bg-[#0B0D10] text-[#15181E] dark:text-slate-100 flex flex-col lg:flex-row relative">
+      {/* Subtle warm radial ambient glow at top in light mode */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_85%_60%_at_75%_0%,rgba(252,76,2,0.05),transparent_70%)] dark:hidden"
+      />
+
       {/* Mobile Compact Header with Logo & clean Language Switch */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-white/95 dark:bg-[#11151B]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90 flex items-center justify-between pt-safe">
+      <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
         <div className="flex items-center gap-2.5 min-w-0">
-          <AppLogo className="w-7 h-7 shrink-0" />
-          <span className="text-[17px] sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+          <AppLogo className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgba(252,76,2,0.22)] rounded-[9px]" />
+          <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
             {t.appName}
           </span>
         </div>
@@ -67,7 +73,7 @@ export default function App() {
           type="button"
           onClick={toggleLanguage}
           aria-label="切换中英文"
-          className="min-h-[36px] px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#ECE9E8]/85 dark:bg-slate-800/80 border border-black/[0.04] dark:border-white/[0.06] text-xs font-medium text-[#2A2D34] dark:text-slate-200 hover:bg-[#E4E0DE] dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           {lang === 'zh' ? '中文 / EN' : 'EN / 中文'}
         </button>

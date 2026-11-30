@@ -131,13 +131,13 @@ export function ActivitiesPage({
 
       {/* Ride List */}
       {filteredRides.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 text-center">
+        <div className="p-10 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none text-center">
           <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
             {t.activities.emptyTitle}
           </p>
         </div>
       ) : (
-        <div className="rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+        <div className="rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
           {filteredRides.map((ride) => {
             const isSelected = ride.id === selectedRideId;
             return (

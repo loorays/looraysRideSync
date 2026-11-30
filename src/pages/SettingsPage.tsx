@@ -37,7 +37,7 @@ export function SettingsPage({
       </h1>
 
       {/* Language Switcher */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 space-y-4">
+      <section className="p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none space-y-4">
         <div className="flex items-center gap-2.5">
           <AppIcon name="translate" className="text-[20px] text-slate-500 dark:text-slate-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -72,7 +72,7 @@ export function SettingsPage({
       </section>
 
       {/* Theme Switcher */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 space-y-4">
+      <section className="p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none space-y-4">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">
           {t.settings.themeTitle}
         </h2>
@@ -106,7 +106,7 @@ export function SettingsPage({
       </section>
 
       {/* Authorized Folder & Auto Scan */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 space-y-4">
+      <section className="p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none space-y-4">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">
           {t.settings.folderTitle}
         </h2>
@@ -179,7 +179,7 @@ export function SettingsPage({
       </section>
 
       {/* Local SQLite Data Management */}
-      <section className="p-5 rounded-2xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800/90 space-y-4">
+      <section className="p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none space-y-4">
         <div className="flex items-center gap-2.5">
           <AppIcon name="database" className="text-[20px] text-slate-500 dark:text-slate-400 shrink-0" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">

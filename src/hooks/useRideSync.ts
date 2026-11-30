@@ -51,7 +51,7 @@ interface FileSystemHandleLike {
 export function useRideSync() {
   const [rides, setRides] = useState<RideRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
-    theme: 'dark',
+    theme: 'light',
     language: 'zh',
     authorizedFolderLabel: null,
     authorizedFolderUri: null,
