@@ -160,7 +160,7 @@ export function DashboardPage({
   onDeleteRide,
 }: DashboardPageProps) {
   const distSparkGradId = useId();
-  const elevSparkGradId = useId();
+  const calSparkGradId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const [displayedRideId, setDisplayedRideId] = useState<string | null>(latestRide?.id ?? null);
@@ -317,48 +317,24 @@ export function DashboardPage({
     const max = Math.max(...series);
     const span = Math.max(max - min, 1);
     const pts = series.map((val, idx) => {
-      const x = series.length > 1 ? 4 + (idx / (series.length - 1)) * (w - 14) : w - 10;
+      const x = series.length > 1 ? (idx / (series.length - 1)) * w : w;
       const norm = (val - min) / span;
-      const y = h - 10 - norm * (h - 22);
+      const y = h - 8 - norm * (h - 18);
       return { x, y };
     });
 
     const linePath = buildSmoothSvgCurve(pts);
     const last = pts[pts.length - 1];
-    const first = pts[0];
-    const areaPath = `${linePath} L${last.x.toFixed(1)},${h} L${first.x.toFixed(1)},${h} Z`;
+    const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
     return { linePath, areaPath, last };
   }, [rides]);
 
-  // Real elevation profile silhouette for the Total Ascent card
-  const elevationSpark = useMemo(() => {
-    const w = 150;
-    const h = 40;
-    const track = activeRide?.parsedData?.gpsTrack ?? rides[0]?.parsedData?.gpsTrack ?? [];
-    const alts = track
-      .map((pt) => pt.altitude)
-      .filter((v): v is number => v !== null && Number.isFinite(v));
-    if (alts.length < 3) return null;
-
-    const samples = 18;
-    const sampled: number[] = [];
-    for (let i = 0; i < samples; i++) {
-      const idx = Math.min(alts.length - 1, Math.round((i / (samples - 1)) * (alts.length - 1)));
-      sampled.push(alts[idx]);
-    }
-    const min = Math.min(...sampled);
-    const max = Math.max(...sampled);
-    const span = Math.max(max - min, 4);
-    const pts = sampled.map((val, idx) => {
-      const x = (idx / (sampled.length - 1)) * w;
-      const norm = (val - min) / span;
-      const y = h - 6 - norm * (h - 14);
-      return { x, y };
-    });
-    const linePath = buildSmoothSvgCurve(pts);
-    const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
-    return { linePath, areaPath };
-  }, [activeRide?.parsedData?.gpsTrack, rides]);
+  // Proportional thermal burn gauge ratio for Total Calories card (0..1)
+  const calorieBurnRatio = useMemo(() => {
+    if (!hasAnyCalories || totalCalories <= 0) return 0;
+    const benchmark = Math.max(1500, rides.length * 600);
+    return Math.min(1, Math.max(0.16, totalCalories / benchmark));
+  }, [hasAnyCalories, rides.length, totalCalories]);
 
   // Duration ascending bars (7 pill bars transitioning peach -> vivid orange)
   const durationBarHeights = useMemo(() => {
@@ -382,12 +358,12 @@ export function DashboardPage({
 
   const bottomKpiCards = [
     {
-      label: t.dashboard.totalCalories,
-      value: hasAnyCalories ? String(Math.round(totalCalories)) : '— —',
-      unit: hasAnyCalories ? 'kcal' : 'kcal',
-      isEmpty: !hasAnyCalories,
+      label: t.dashboard.totalAscent,
+      value: hasAnyAscent ? String(Math.round(totalAscentMeters)) : '— —',
+      unit: 'm',
+      isEmpty: !hasAnyAscent,
       highlightOrange: false,
-      Icon: Flame,
+      Icon: Mountain,
       iconClass: 'text-[#FF5722]',
     },
     {
@@ -490,7 +466,7 @@ export function DashboardPage({
       {/* Interactive 3D Road Bike Stage */}
       <ErrorBoundary
         fallback={
-          <div className="relative w-full overflow-hidden select-none pb-7 sm:pb-6">
+          <div className="relative w-full overflow-hidden select-none pb-0">
             <div className="w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] flex items-center justify-center overflow-hidden">
               <RoadBikeFallbackSvg />
             </div>
@@ -504,15 +480,19 @@ export function DashboardPage({
       </ErrorBoundary>
 
       {/* Bento Top 3 Telemetry Cards (matching UI design reference) */}
-      <section className="grid grid-cols-[1.12fr_1fr] lg:grid-cols-[1.15fr_1fr] gap-2.5 sm:gap-4 items-stretch">
+      <section className="grid grid-cols-[1.12fr_1fr] lg:grid-cols-[1.15fr_1fr] gap-2 sm:gap-3 items-stretch">
         {/* Left Tall Featured Card: Total Distance */}
-        <div className="row-span-2 rounded-[24px] p-4 sm:p-5 bg-gradient-to-br from-white via-[#FFFDFC] to-[#FFF2EB] dark:from-[#161A22] dark:via-[#151921] dark:to-[#1C1615] border border-white/90 dark:border-white/[0.08] shadow-[0_8px_28px_rgba(15,23,42,0.045)] dark:shadow-none flex flex-col justify-between min-h-[214px] sm:min-h-[248px] overflow-hidden relative">
+        <div className="row-span-2 rounded-[22px] px-3.5 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-br from-white/75 via-white/55 to-[#FFEDE2]/65 dark:from-[#1B2029]/75 dark:via-[#161A22]/65 dark:to-[#241915]/70 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 dark:border-white/[0.14] ring-1 ring-inset ring-white/60 dark:ring-white/[0.06] shadow-[0_10px_28px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col justify-between min-h-[144px] sm:min-h-[162px] overflow-hidden relative">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent opacity-90 dark:opacity-25"
+          />
           <div>
-            <div className="flex items-center gap-2 text-[#525866] dark:text-slate-400">
+            <div className="flex items-center gap-1.5 text-[#525866] dark:text-slate-400">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
-                className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-[#FC4C02]"
+                className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-[#FC4C02]"
                 aria-hidden="true"
               >
                 <circle cx="5.5" cy="17.5" r="2.5" stroke="currentColor" strokeWidth="2" />
@@ -529,9 +509,9 @@ export function DashboardPage({
               </span>
             </div>
 
-            <div className="mt-3 sm:mt-4 flex items-baseline gap-1 whitespace-nowrap">
+            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1 whitespace-nowrap">
               <span
-                className={`tabular-nums text-[30px] sm:text-[42px] font-extrabold tracking-tight leading-none ${
+                className={`tabular-nums text-[26px] sm:text-[34px] font-extrabold tracking-tight leading-none ${
                   rides.length > 0
                     ? 'text-[#15181E] dark:text-white'
                     : 'text-slate-300 dark:text-slate-600'
@@ -540,13 +520,13 @@ export function DashboardPage({
                 {rides.length > 0 ? (totalDistanceMeters / 1000).toFixed(2) : '— —'}
               </span>
               {rides.length > 0 && (
-                <span className="text-sm sm:text-lg font-medium text-[#5E6472] dark:text-slate-400 leading-none">
+                <span className="text-xs sm:text-sm font-medium text-[#5E6472] dark:text-slate-400 leading-none">
                   km
                 </span>
               )}
             </div>
 
-            <div className="mt-2.5 sm:mt-3 flex items-center gap-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap">
+            <div className="mt-1 sm:mt-1.5 flex items-center gap-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap">
               {distanceDeltaPct !== null ? (
                 <>
                   {distanceDeltaPct >= 0 ? (
@@ -581,52 +561,52 @@ export function DashboardPage({
           </div>
 
           {/* Glowing Orange Area Sparkline */}
-          <div className="mt-3 -mx-1">
+          <div className="mt-2 px-0.5 relative">
             {distanceSpark ? (
+              <>
+                <svg
+                  viewBox="0 0 180 58"
+                  preserveAspectRatio="none"
+                  className="w-full h-10 sm:h-12 block"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id={distSparkGradId} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#FC4C02" stopOpacity="0.28" />
+                      <stop offset="100%" stopColor="#FC4C02" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <path d={distanceSpark.areaPath} fill={`url(#${distSparkGradId})`} />
+                  <path
+                    d={distanceSpark.linePath}
+                    fill="none"
+                    stroke="#FC4C02"
+                    strokeWidth="2.4"
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-0.5 w-2.5 h-2.5 rounded-full bg-[#FC4C02] ring-4 ring-[#FC4C02]/20 border-[1.5px] border-white -translate-y-1/2"
+                  style={{ top: `${(distanceSpark.last.y / 58) * 100}%` }}
+                />
+              </>
+            ) : (
               <svg
                 viewBox="0 0 180 58"
-                className="w-full h-12 sm:h-16 overflow-visible"
+                preserveAspectRatio="none"
+                className="w-full h-10 sm:h-12 block"
                 aria-hidden="true"
               >
-                <defs>
-                  <linearGradient id={distSparkGradId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#FC4C02" stopOpacity="0.28" />
-                    <stop offset="100%" stopColor="#FC4C02" stopOpacity="0.01" />
-                  </linearGradient>
-                </defs>
-                <path d={distanceSpark.areaPath} fill={`url(#${distSparkGradId})`} />
-                <path
-                  d={distanceSpark.linePath}
-                  fill="none"
-                  stroke="#FC4C02"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                />
-                <circle
-                  cx={distanceSpark.last.x}
-                  cy={distanceSpark.last.y}
-                  r="6.5"
-                  fill="#FC4C02"
-                  opacity="0.2"
-                />
-                <circle
-                  cx={distanceSpark.last.x}
-                  cy={distanceSpark.last.y}
-                  r="3.8"
-                  fill="#FC4C02"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.6"
-                />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 180 58" className="w-full h-12 sm:h-16" aria-hidden="true">
                 <line
-                  x1="6"
+                  x1="0"
                   y1="44"
-                  x2="174"
+                  x2="180"
                   y2="44"
                   stroke="#E5DFDC"
                   strokeWidth="1.5"
+                  vectorEffect="non-scaling-stroke"
                   strokeDasharray="4 4"
                 />
               </svg>
@@ -635,37 +615,41 @@ export function DashboardPage({
         </div>
 
         {/* Top-Right Card 1: Total Time */}
-        <div className="rounded-[22px] p-3.5 sm:p-4 bg-white/95 dark:bg-[#151921] border border-white/90 dark:border-white/[0.08] shadow-[0_6px_20px_rgba(15,23,42,0.04)] dark:shadow-none flex flex-col justify-between min-h-[102px] sm:min-h-[118px]">
+        <div className="relative overflow-hidden rounded-[20px] px-3 py-2 sm:px-3.5 sm:py-2.5 bg-white/60 dark:bg-[#171B23]/65 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 dark:border-white/[0.12] ring-1 ring-inset ring-white/55 dark:ring-white/[0.05] shadow-[0_8px_22px_rgba(15,23,42,0.05),inset_0_1px_1px_rgba(255,255,255,0.85)] dark:shadow-[0_8px_22px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.07)] flex flex-col justify-between min-h-[68px] sm:min-h-[75px]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent opacity-90 dark:opacity-25"
+          />
           <div>
             <div className="flex items-center gap-1.5 text-[#525866] dark:text-slate-400">
-              <Clock className="w-4 h-4 shrink-0 text-[#FC4C02]" strokeWidth={2.1} />
+              <Clock className="w-3.5 h-3.5 shrink-0 text-[#FC4C02]" strokeWidth={2.1} />
               <span className="text-xs sm:text-sm font-medium whitespace-nowrap">
                 {t.dashboard.totalTime}
               </span>
             </div>
 
-            <div className="mt-2 sm:mt-2.5 flex items-baseline gap-0.5 whitespace-nowrap tabular-nums">
+            <div className="mt-1 flex items-baseline gap-0.5 whitespace-nowrap tabular-nums">
               {rides.length > 0 ? (
                 <>
                   {durationParts.hours !== null && (
                     <>
-                      <span className="text-[22px] sm:text-[28px] font-extrabold tracking-tight text-[#15181E] dark:text-white leading-none">
+                      <span className="text-[19px] sm:text-[24px] font-extrabold tracking-tight text-[#15181E] dark:text-white leading-none">
                         {durationParts.hours}
                       </span>
-                      <span className="text-xs sm:text-sm font-semibold text-[#3B404B] dark:text-slate-300 mr-1">
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#3B404B] dark:text-slate-300 mr-1">
                         h
                       </span>
                     </>
                   )}
-                  <span className="text-[22px] sm:text-[28px] font-extrabold tracking-tight text-[#15181E] dark:text-white leading-none">
+                  <span className="text-[19px] sm:text-[24px] font-extrabold tracking-tight text-[#15181E] dark:text-white leading-none">
                     {durationParts.minutes}
                   </span>
-                  <span className="text-xs sm:text-sm font-semibold text-[#3B404B] dark:text-slate-300">
+                  <span className="text-[11px] sm:text-xs font-semibold text-[#3B404B] dark:text-slate-300">
                     m
                   </span>
                 </>
               ) : (
-                <span className="text-[22px] sm:text-[28px] font-extrabold tracking-tight text-slate-300 dark:text-slate-600 leading-none">
+                <span className="text-[19px] sm:text-[24px] font-extrabold tracking-tight text-slate-300 dark:text-slate-600 leading-none">
                   — —
                 </span>
               )}
@@ -673,7 +657,7 @@ export function DashboardPage({
           </div>
 
           {/* 7 Ascending Warm Peach-to-Orange Pill Bars */}
-          <div className="mt-2.5 flex items-end justify-between gap-1.5 h-6 sm:h-7 px-0.5" aria-hidden="true">
+          <div className="mt-1.5 px-1 flex items-end justify-between gap-2 h-5 sm:h-6" aria-hidden="true">
             {durationBarHeights.map((pct, i) => {
               const colors = [
                 'bg-[#FCEBE1] dark:bg-[#FC4C02]/15',
@@ -687,7 +671,7 @@ export function DashboardPage({
               return (
                 <span
                   key={i}
-                  className={`flex-1 max-w-[11px] rounded-t-[4px] rounded-b-[2px] ${colors[i]}`}
+                  className={`flex-1 rounded-t-[5px] rounded-b-[2px] ${colors[i]}`}
                   style={{ height: `${Math.max(18, Math.min(100, pct))}%` }}
                 />
               );
@@ -695,69 +679,80 @@ export function DashboardPage({
           </div>
         </div>
 
-        {/* Top-Right Card 2: Total Ascent */}
-        <div className="rounded-[22px] p-3.5 sm:p-4 bg-white/95 dark:bg-[#151921] border border-white/90 dark:border-white/[0.08] shadow-[0_6px_20px_rgba(15,23,42,0.04)] dark:shadow-none flex flex-col justify-between min-h-[102px] sm:min-h-[118px] overflow-hidden">
+        {/* Top-Right Card 2: Total Calories */}
+        <div className="relative overflow-hidden rounded-[20px] px-3 py-2 sm:px-3.5 sm:py-2.5 bg-white/60 dark:bg-[#171B23]/65 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 dark:border-white/[0.12] ring-1 ring-inset ring-white/55 dark:ring-white/[0.05] shadow-[0_8px_22px_rgba(15,23,42,0.05),inset_0_1px_1px_rgba(255,255,255,0.85)] dark:shadow-[0_8px_22px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.07)] flex flex-col justify-between min-h-[68px] sm:min-h-[75px]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent opacity-90 dark:opacity-25"
+          />
           <div>
             <div className="flex items-center gap-1.5 text-[#525866] dark:text-slate-400">
-              <Mountain className="w-4 h-4 shrink-0 text-[#FC4C02]" strokeWidth={2.1} />
+              <Flame className="w-3.5 h-3.5 shrink-0 text-[#FC4C02]" strokeWidth={2.1} />
               <span className="text-xs sm:text-sm font-medium whitespace-nowrap">
-                {t.dashboard.totalAscent}
+                {t.dashboard.totalCalories}
               </span>
             </div>
 
-            <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1 whitespace-nowrap tabular-nums">
+            <div className="mt-1 flex items-baseline gap-1 whitespace-nowrap tabular-nums">
               <span
-                className={`text-[22px] sm:text-[28px] font-extrabold tracking-tight leading-none ${
-                  hasAnyAscent
+                className={`text-[19px] sm:text-[24px] font-extrabold tracking-tight leading-none ${
+                  hasAnyCalories
                     ? 'text-[#15181E] dark:text-white'
                     : 'text-slate-300 dark:text-slate-600'
                 }`}
               >
-                {hasAnyAscent ? Math.round(totalAscentMeters) : '— —'}
+                {hasAnyCalories ? Math.round(totalCalories) : '— —'}
               </span>
-              {hasAnyAscent && (
-                <span className="text-xs sm:text-sm font-medium text-[#5E6472] dark:text-slate-400">
-                  m
+              {hasAnyCalories && (
+                <span className="text-[11px] sm:text-xs font-medium text-[#5E6472] dark:text-slate-400">
+                  kcal
                 </span>
               )}
             </div>
           </div>
 
-          <div className="mt-2 -mx-1">
-            <svg viewBox="0 0 150 40" className="w-full h-7 sm:h-9" aria-hidden="true">
+          <div className="mt-2 px-0.5">
+            <svg
+              viewBox="0 0 180 20"
+              preserveAspectRatio="none"
+              className="w-full h-5 sm:h-6 block"
+              aria-hidden="true"
+            >
               <defs>
-                <linearGradient id={elevSparkGradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#FC4C02" stopOpacity="0.34" />
-                  <stop offset="100%" stopColor="#FC4C02" stopOpacity="0.03" />
+                <linearGradient
+                  id={calSparkGradId}
+                  gradientUnits="userSpaceOnUse"
+                  x1="5"
+                  y1="0"
+                  x2="175"
+                  y2="0"
+                >
+                  <stop offset="0%" stopColor="#FDBA74" />
+                  <stop offset="100%" stopColor="#FC4C02" />
                 </linearGradient>
               </defs>
-              {elevationSpark ? (
-                <>
-                  <path d={elevationSpark.areaPath} fill={`url(#${elevSparkGradId})`} />
-                  <path
-                    d={elevationSpark.linePath}
-                    fill="none"
-                    stroke="#FC4C02"
-                    strokeOpacity="0.72"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </>
-              ) : (
-                <>
-                  <path
-                    d="M0,34 Q32,26 56,28 Q84,30 108,16 Q126,12 150,32 L150,40 L0,40 Z"
-                    fill={`url(#${elevSparkGradId})`}
-                  />
-                  <path
-                    d="M0,34 Q32,26 56,28 Q84,30 108,16 Q126,12 150,32"
-                    fill="none"
-                    stroke="#FC4C02"
-                    strokeOpacity="0.45"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </>
+              <line
+                x1="5"
+                y1="10"
+                x2="175"
+                y2="10"
+                stroke="#FC4C02"
+                strokeOpacity="0.14"
+                strokeWidth="8"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              {calorieBurnRatio > 0 && (
+                <line
+                  x1="5"
+                  y1="10"
+                  x2={5 + 170 * calorieBurnRatio}
+                  y2="10"
+                  stroke={`url(#${calSparkGradId})`}
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                />
               )}
             </svg>
           </div>
@@ -769,8 +764,12 @@ export function DashboardPage({
         {bottomKpiCards.map(({ label, value, unit, isEmpty, highlightOrange, Icon, iconClass }) => (
           <div
             key={label}
-            className="rounded-[20px] px-3 py-3 sm:px-4 sm:py-3.5 bg-white/95 dark:bg-[#151921] border border-white/90 dark:border-white/[0.08] shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:shadow-none transition-colors hover:border-slate-200 dark:hover:border-white/[0.15] text-left"
+            className="relative overflow-hidden rounded-[20px] px-3 py-3 sm:px-4 sm:py-3.5 bg-white/60 dark:bg-[#171B23]/65 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 dark:border-white/[0.12] ring-1 ring-inset ring-white/55 dark:ring-white/[0.05] shadow-[0_8px_20px_rgba(15,23,42,0.045),inset_0_1px_1px_rgba(255,255,255,0.85)] dark:shadow-[0_8px_20px_rgba(0,0,0,0.26),inset_0_1px_0_rgba(255,255,255,0.07)] transition-all hover:bg-white/75 dark:hover:bg-[#1B202A]/75 text-left"
           >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent opacity-90 dark:opacity-25"
+            />
             <div className="flex items-center gap-1.5 text-[#525866] dark:text-slate-400">
               <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${iconClass}`} strokeWidth={2.1} />
               <span className="text-[11px] sm:text-xs font-medium whitespace-nowrap truncate">
@@ -871,101 +870,105 @@ export function DashboardPage({
         </div>
       </section>
 
-      {/* Active FIT Ride Card (Full Width) */}
+      {/* Active FIT Ride Showcase Module (Standalone White Rounded Card) */}
       {activeRide ? (
-        <section className="p-4 sm:p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none flex flex-col gap-4 sm:gap-5">
-          {/* Clean Date-based Title + Details Button */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-base sm:text-xl font-bold text-[#15181E] dark:text-white leading-snug">
-                {formatRideDisplayTitle(activeRide, lang)}
-              </h2>
-              <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] sm:text-xs tabular-nums text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                <span className="whitespace-nowrap">
-                  {formatTimeOnly(activeRide.rideTime ?? activeRide.importedAt)}
-                </span>
-                <span className="whitespace-nowrap">
-                  {formatDistanceKm(activeRide.distanceMeters)}
-                </span>
-                <span className="whitespace-nowrap">{deviceLabel}</span>
-                <span className={hasGps ? 'text-[#3B404B] dark:text-slate-300' : ''}>
-                  {rideLocationText}
-                </span>
+        <>
+          <section className="relative z-10 rounded-[26px] overflow-hidden bg-white opacity-100 border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.07)] flex flex-col">
+            {/* Clean Date-based Title + Pill Details Button */}
+            <div className="relative z-10 px-4 sm:px-5 pt-4 pb-3 bg-white opacity-100 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[17px] sm:text-xl font-bold text-[#111827] leading-snug tracking-tight">
+                  {formatRideDisplayTitle(activeRide, lang)}
+                </h2>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs tabular-nums text-slate-500 mt-1 leading-relaxed">
+                  <span className="whitespace-nowrap">{deviceLabel}</span>
+                  {hasGps && (
+                    <span className="text-[#3B404B]">
+                      {rideLocationText}
+                    </span>
+                  )}
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => onInspectRide(activeRide)}
+                className="min-h-[34px] px-3.5 py-1.5 rounded-full bg-gradient-to-b from-white/80 to-[#FFF5EF]/75 hover:from-white/95 hover:to-[#FFEBE0]/85 backdrop-blur-xl backdrop-saturate-150 border border-black/[0.06] ring-1 ring-inset ring-white/90 shadow-[0_4px_14px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.95)] text-xs font-semibold text-[#FC4C02] inline-flex items-center justify-center gap-0.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <span>{t.dashboard.fullData}</span>
+                <ChevronRight className="w-3.5 h-3.5" strokeWidth={2.2} />
+              </button>
+            </div>
+
+            <InteractiveGpsMap
+              points={p?.gpsTrack ?? []}
+              heightClass="h-[235px] sm:h-[310px]"
+              emptyLabel={t.detail.noGps}
+              lang={lang}
+              interactive
+              variant="showcase"
+              activeIndex={activeTrackIndex}
+              onChangeActiveIndex={setActiveTrackIndex}
+              rideSummary={{
+                distanceMeters: activeRide.distanceMeters,
+                movingTimeSeconds: activeRide.movingTimeSeconds,
+                avgSpeedMps: p?.avgSpeedMps,
+                maxSpeedMps: p?.maxSpeedMps,
+                totalAscentMeters: p?.totalAscentMeters,
+                totalCalories: p?.totalCalories,
+                avgHeartRate: p?.avgHeartRate,
+                avgPower: p?.avgPower,
+                avgCadence: p?.avgCadence,
+              }}
+            />
+          </section>
+
+          {/* Ride Telemetry Charts, Extended Metrics & Strava Upload CTA */}
+          <section className="p-0 bg-transparent border-0 shadow-none flex flex-col gap-4">
+            <RideTelemetryCharts
+              points={p?.gpsTrack ?? []}
+              lang={lang}
+              activeIndex={activeTrackIndex}
+              onChangeActiveIndex={setActiveTrackIndex}
+              chartKey={`dash-${activeRide.id}`}
+            />
+
+            {/* Expanded 12-Type Cycling Metrics Grid — populated first, missing ('—') last */}
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 pt-0.5">
+              {activeMetrics.map((m) => {
+                const isEmpty = m.value === '—';
+                return (
+                  <div
+                    key={m.label}
+                    className="px-2.5 py-2.5 sm:px-3 sm:py-2.5 rounded-2xl bg-white/95 dark:bg-[#14181F] border border-black/[0.05] dark:border-slate-800/80 shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-none"
+                  >
+                    <div className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      {m.label}
+                    </div>
+                    <div
+                      className={`tabular-nums text-[12px] sm:text-sm font-semibold mt-0.5 whitespace-nowrap ${
+                        isEmpty
+                          ? 'text-slate-300 dark:text-slate-600'
+                          : 'text-[#15181E] dark:text-white'
+                      }`}
+                    >
+                      {m.value}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <button
               type="button"
-              onClick={() => onInspectRide(activeRide)}
-              className="min-h-[38px] sm:min-h-[42px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-[#F5F2F0] dark:bg-slate-800/90 hover:bg-[#FC4C02]/12 border border-black/[0.04] dark:border-slate-700/80 hover:border-[#FC4C02]/35 text-xs font-semibold text-[#2A2D34] dark:text-slate-200 hover:text-[#FC4C02] dark:hover:text-[#FC4C02] inline-flex items-center justify-center gap-1 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+              onClick={() => onQuickUpload(activeRide)}
+              className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#FC4C02] hover:bg-[#E34402] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(252,76,2,0.22)] transition-colors cursor-pointer"
             >
-              <span>{t.dashboard.fullData}</span>
-              <ChevronRight className="w-3.5 h-3.5 opacity-65" strokeWidth={2} />
+              <AppIcon name="cloud_upload" filled className="text-[19px]" />
+              <span>{t.dashboard.uploadToStrava}</span>
             </button>
-          </div>
-
-          <InteractiveGpsMap
-            points={p?.gpsTrack ?? []}
-            heightClass="h-72 sm:h-96"
-            emptyLabel={t.detail.noGps}
-            lang={lang}
-            interactive
-            activeIndex={activeTrackIndex}
-            onChangeActiveIndex={setActiveTrackIndex}
-            rideSummary={{
-              distanceMeters: activeRide.distanceMeters,
-              movingTimeSeconds: activeRide.movingTimeSeconds,
-              avgSpeedMps: p?.avgSpeedMps,
-              totalAscentMeters: p?.totalAscentMeters,
-              avgHeartRate: p?.avgHeartRate,
-              avgPower: p?.avgPower,
-              avgCadence: p?.avgCadence,
-            }}
-          />
-
-          <RideTelemetryCharts
-            points={p?.gpsTrack ?? []}
-            lang={lang}
-            activeIndex={activeTrackIndex}
-            onChangeActiveIndex={setActiveTrackIndex}
-            chartKey={`dash-${activeRide.id}`}
-          />
-
-          {/* Expanded 12-Type Cycling Metrics Grid — populated first, missing ('—') last */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 pt-0.5">
-            {activeMetrics.map((m) => {
-              const isEmpty = m.value === '—';
-              return (
-                <div
-                  key={m.label}
-                  className="px-2.5 py-2.5 sm:px-3 sm:py-2.5 rounded-2xl bg-[#FAF8F7] dark:bg-[#0F1319] border border-black/[0.04] dark:border-slate-800/80"
-                >
-                  <div className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    {m.label}
-                  </div>
-                  <div
-                    className={`tabular-nums text-[12px] sm:text-sm font-semibold mt-0.5 whitespace-nowrap ${
-                      isEmpty
-                        ? 'text-slate-300 dark:text-slate-600'
-                        : 'text-[#15181E] dark:text-white'
-                    }`}
-                  >
-                    {m.value}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onQuickUpload(activeRide)}
-            className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#FC4C02] hover:bg-[#E34402] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(252,76,2,0.22)] transition-colors cursor-pointer"
-          >
-            <AppIcon name="cloud_upload" filled className="text-[19px]" />
-            <span>{t.dashboard.uploadToStrava}</span>
-          </button>
-        </section>
+          </section>
+        </>
       ) : (
         <section
           onDragOver={(e) => e.preventDefault()}

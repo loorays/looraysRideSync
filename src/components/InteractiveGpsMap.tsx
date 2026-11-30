@@ -6,6 +6,9 @@ import {
   Minus,
   Mountain,
   Move,
+  Navigation,
+  Pause,
+  Play,
   Plus,
   Route,
   Satellite,
@@ -26,11 +29,19 @@ import {
 export interface RideMapSummary {
   distanceMeters?: number | null;
   movingTimeSeconds?: number | null;
+  elapsedTimeSeconds?: number | null;
   avgSpeedMps?: number | null;
+  maxSpeedMps?: number | null;
   totalAscentMeters?: number | null;
+  totalDescentMeters?: number | null;
+  totalCalories?: number | null;
   avgHeartRate?: number | null;
+  maxHeartRate?: number | null;
   avgPower?: number | null;
+  maxPower?: number | null;
+  normalizedPower?: number | null;
   avgCadence?: number | null;
+  avgTemperatureC?: number | null;
 }
 
 interface InteractiveGpsMapProps {
@@ -42,6 +53,8 @@ interface InteractiveGpsMapProps {
   activeIndex?: number;
   onChangeActiveIndex?: (index: number) => void;
   rideSummary?: RideMapSummary;
+  variant?: 'default' | 'showcase';
+  showExtendedTelemetry?: boolean;
 }
 
 const TILE_SIZE = 256;
@@ -235,6 +248,23 @@ function useIsDarkMode(): boolean {
   return isDark;
 }
 
+function computeScaleBar(lat: number, zoom: number): { widthPx: number; label: string } {
+  const metersPerPx = (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
+  const candidates = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+  let chosen = 500;
+  for (const m of candidates) {
+    const px = m / Math.max(0.01, metersPerPx);
+    if (px >= 38 && px <= 92) {
+      chosen = m;
+      break;
+    }
+    if (px < 38) chosen = m;
+  }
+  const widthPx = Math.max(32, Math.min(96, Math.round(chosen / Math.max(0.01, metersPerPx))));
+  const label = chosen >= 1000 ? `${chosen / 1000} km` : `${chosen} m`;
+  return { widthPx, label };
+}
+
 export function InteractiveGpsMap({
   points,
   heightClass = 'h-60',
@@ -244,6 +274,8 @@ export function InteractiveGpsMap({
   activeIndex: controlledIndex,
   onChangeActiveIndex,
   rideSummary,
+  variant = 'default',
+  showExtendedTelemetry = false,
 }: InteractiveGpsMapProps) {
   // Keep original index in `points` so scrubbed index aligns cleanly with TelemetryCharts
   const geoEntries = useMemo(() => {
@@ -325,6 +357,31 @@ export function InteractiveGpsMap({
     },
     [onChangeActiveIndex]
   );
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const playIdxRef = useRef(0);
+
+  useEffect(() => {
+    setIsPlaying(false);
+  }, [geoEntries.length]);
+
+  useEffect(() => {
+    if (!isPlaying || geoEntries.length < 2) return;
+    const total = geoEntries.length;
+    const step = Math.max(1, Math.ceil(total / 160));
+    const timer = window.setInterval(() => {
+      const next = playIdxRef.current + step;
+      if (next >= total - 1) {
+        playIdxRef.current = total - 1;
+        setActiveOrigIndex(geoEntries[total - 1].origIndex);
+        setIsPlaying(false);
+      } else {
+        playIdxRef.current = next;
+        setActiveOrigIndex(geoEntries[next].origIndex);
+      }
+    }, 45);
+    return () => window.clearInterval(timer);
+  }, [geoEntries, isPlaying, setActiveOrigIndex]);
 
   // Measure map viewport container whenever map canvas mounts
   useEffect(() => {
@@ -629,7 +686,11 @@ export function InteractiveGpsMap({
   if (!hasGeoRoute) {
     return (
       <div
-        className={`${heightClass} w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 flex flex-col items-center justify-center px-4 text-center gap-1.5`}
+        className={`${heightClass} w-full ${
+          variant === 'showcase'
+            ? 'border-t border-slate-100 dark:border-slate-800/80'
+            : 'rounded-2xl border border-slate-200 dark:border-slate-800'
+        } bg-slate-100/70 dark:bg-slate-900/60 flex flex-col items-center justify-center px-4 text-center gap-1.5`}
       >
         <AppIcon name="map" className="text-[24px] text-slate-400 dark:text-slate-500" />
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -731,9 +792,27 @@ export function InteractiveGpsMap({
 
   const startProj = projectedPoints[0];
   const endProj = projectedPoints[projectedPoints.length - 1];
+  const isShowcase = variant === 'showcase';
+  const scaleBar = computeScaleBar(bounds?.centerLat ?? 30, zoom);
+  const progressPct =
+    geoEntries.length > 1
+      ? Math.round((activeGeoIdx / (geoEntries.length - 1)) * 100)
+      : 100;
+
+  const handleTogglePlay = () => {
+    if (geoEntries.length < 2) return;
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    const startIdx = activeGeoIdx >= geoEntries.length - 1 ? 0 : activeGeoIdx;
+    playIdxRef.current = startIdx;
+    setActiveOrigIndex(geoEntries[startIdx].origIndex);
+    setIsPlaying(true);
+  };
 
   return (
-    <div className="space-y-3">
+    <div className={isShowcase ? '' : 'space-y-3'}>
       {/* Interactive Map Canvas */}
       <div
         ref={containerRef}
@@ -741,7 +820,11 @@ export function InteractiveGpsMap({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className={`${heightClass} w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-[#0D1117] overflow-hidden relative select-none touch-none ${
+        className={`${heightClass} w-full ${
+          isShowcase
+            ? 'rounded-none border-y border-slate-100 dark:border-slate-800/80'
+            : 'rounded-2xl border border-slate-200 dark:border-slate-800'
+        } bg-slate-100 dark:bg-[#0D1117] overflow-hidden relative select-none touch-none ${
           interactive
             ? interactionMode === 'pan'
               ? 'cursor-grab active:cursor-grabbing'
@@ -885,24 +968,254 @@ export function InteractiveGpsMap({
               <circle
                 cx={activeProj.x}
                 cy={activeProj.y}
-                r="11"
-                fill={activeCursorColor}
-                fillOpacity="0.26"
+                r={isShowcase ? '14' : '11'}
+                fill={isShowcase ? '#2563EB' : activeCursorColor}
+                fillOpacity="0.2"
               />
               <circle
                 cx={activeProj.x}
                 cy={activeProj.y}
-                r="5.5"
-                fill={activeCursorColor}
+                r={isShowcase ? '6' : '5.5'}
+                fill={isShowcase ? '#2563EB' : activeCursorColor}
                 stroke="#FFFFFF"
-                strokeWidth="2"
+                strokeWidth="2.2"
               />
             </g>
           )}
         </svg>
 
-        {/* Top-Left Icon-Only Mode Switcher + Top-Right Zoom Controls */}
-        {interactive && (
+        {/* Map Controls */}
+        {interactive && isShowcase && (
+          <>
+            {/* Top-Left Collapsible Layers Button */}
+            <div
+              ref={layersMenuRef}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-3 flex items-center gap-0.5 p-1 rounded-2xl bg-white/95 dark:bg-[#14181F]/92 backdrop-blur-md border border-black/[0.05] dark:border-slate-700/80 shadow-[0_4px_14px_rgba(15,23,42,0.1)]"
+            >
+              {!layersExpanded ? (
+                <button
+                  type="button"
+                  aria-label={lang === 'zh' ? '地图图层与地点选项' : 'Map layers and places'}
+                  title={lang === 'zh' ? '地图图层与地点选项' : 'Map layers and places'}
+                  aria-expanded={false}
+                  onClick={() => setLayersExpanded(true)}
+                  className="relative w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <Layers className="w-[17px] h-[17px]" strokeWidth={2} />
+                  {hidePlaces && (
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#FC4C02]" />
+                  )}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-label={lang === 'zh' ? '地形地图' : 'Terrain map'}
+                    title={lang === 'zh' ? '地形地图' : 'Terrain map'}
+                    aria-pressed={layerMode === 'terrain'}
+                    onClick={() => {
+                      setLayerMode('terrain');
+                      try {
+                        localStorage.setItem('ridesync_map_layer_v2', 'terrain');
+                      } catch {
+                        // Ignore storage error
+                      }
+                    }}
+                    className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
+                      layerMode === 'terrain'
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Mountain className="w-[16px] h-[16px]" strokeWidth={2} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={lang === 'zh' ? '标准地图' : 'Standard map'}
+                    title={lang === 'zh' ? '标准地图' : 'Standard map'}
+                    aria-pressed={layerMode === 'standard'}
+                    onClick={() => {
+                      setLayerMode('standard');
+                      try {
+                        localStorage.setItem('ridesync_map_layer_v2', 'standard');
+                      } catch {
+                        // Ignore storage error
+                      }
+                    }}
+                    className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
+                      layerMode === 'standard'
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <MapIcon className="w-[16px] h-[16px]" strokeWidth={2} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={lang === 'zh' ? '卫星地图' : 'Satellite map'}
+                    title={lang === 'zh' ? '卫星地图' : 'Satellite map'}
+                    aria-pressed={layerMode === 'satellite'}
+                    onClick={() => {
+                      setLayerMode('satellite');
+                      try {
+                        localStorage.setItem('ridesync_map_layer_v2', 'satellite');
+                      } catch {
+                        // Ignore storage error
+                      }
+                    }}
+                    className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
+                      layerMode === 'satellite'
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Satellite className="w-[16px] h-[16px]" strokeWidth={2} />
+                  </button>
+
+                  <span
+                    className="w-px h-4 bg-slate-200 dark:bg-slate-700/80 mx-0.5"
+                    aria-hidden="true"
+                  />
+
+                  <button
+                    type="button"
+                    aria-label={
+                      lang === 'zh'
+                        ? hidePlaces
+                          ? '显示地图地点'
+                          : '隐藏地图地点'
+                        : hidePlaces
+                        ? 'Show map places'
+                        : 'Hide map places'
+                    }
+                    title={
+                      lang === 'zh'
+                        ? hidePlaces
+                          ? '显示地图地点'
+                          : '隐藏地图地点'
+                        : hidePlaces
+                        ? 'Show map places'
+                        : 'Hide map places'
+                    }
+                    aria-pressed={hidePlaces}
+                    onClick={() => {
+                      const next = !hidePlaces;
+                      setHidePlaces(next);
+                      try {
+                        localStorage.setItem('ridesync_map_hide_places', next ? '1' : '0');
+                      } catch {
+                        // Ignore storage error
+                      }
+                    }}
+                    className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
+                      hidePlaces
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <MapPinOff className="w-[16px] h-[16px]" strokeWidth={2} />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Top-Right Scrub/Pan Toggle + Grouped +/- Zoom Capsule */}
+            <div className="absolute top-3 right-3 flex flex-col gap-2">
+              <button
+                type="button"
+                aria-label={
+                  interactionMode === 'scrub'
+                    ? lang === 'zh'
+                      ? '切换为平移地图'
+                      : 'Switch to pan map'
+                    : lang === 'zh'
+                    ? '切换为拖动看轨迹'
+                    : 'Switch to scrub route'
+                }
+                title={
+                  interactionMode === 'scrub'
+                    ? lang === 'zh'
+                      ? '当前：拖动看轨迹（点击切换平移地图）'
+                      : 'Scrubbing route (click to pan map)'
+                    : lang === 'zh'
+                    ? '当前：平移地图（点击切换看轨迹）'
+                    : 'Panning map (click to scrub route)'
+                }
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() =>
+                  setInteractionMode((m) => (m === 'scrub' ? 'pan' : 'scrub'))
+                }
+                className={`w-10 h-10 rounded-2xl backdrop-blur-md border border-black/[0.05] dark:border-slate-700/80 shadow-[0_4px_14px_rgba(15,23,42,0.1)] flex items-center justify-center transition-colors cursor-pointer ${
+                  interactionMode === 'pan'
+                    ? 'bg-[#FC4C02] text-white'
+                    : 'bg-white/95 dark:bg-[#14181F]/92 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
+                }`}
+              >
+                {interactionMode === 'pan' ? (
+                  <Move className="w-[17px] h-[17px]" strokeWidth={2} />
+                ) : (
+                  <Navigation className="w-[17px] h-[17px]" strokeWidth={2} />
+                )}
+              </button>
+
+              <div className="rounded-2xl bg-white/95 dark:bg-[#14181F]/92 backdrop-blur-md border border-black/[0.05] dark:border-slate-700/80 shadow-[0_4px_14px_rgba(15,23,42,0.1)] divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden flex flex-col">
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setZoom((z) => Math.min(18, z + 1))}
+                  className="w-10 h-9 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Plus className="w-4 h-4" strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setZoom((z) => Math.max(4, z - 1))}
+                  className="w-10 h-9 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Minus className="w-4 h-4" strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+
+            {/* Middle-Left Vertical Speed Heatmap Legend */}
+            {speedHeatmap && (
+              <div className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-3 px-1.5 py-1.5 rounded-xl bg-white/88 dark:bg-[#0D1117]/88 backdrop-blur-md border border-black/[0.05] dark:border-slate-700/70 flex flex-col items-center gap-1 text-[10px] leading-none tabular-nums text-slate-600 dark:text-slate-300 shadow-xs">
+                <span className="font-medium">{speedHeatmap.maxKmh}</span>
+                <span className="w-1.5 h-11 rounded-full bg-[linear-gradient(180deg,#EF4444_0%,#F59E0B_33%,#10B981_66%,#3B82F6_100%)]" />
+                <span className="font-medium">{speedHeatmap.minKmh}</span>
+                <span className="text-[8.5px] text-slate-400 dark:text-slate-500">km/h</span>
+              </div>
+            )}
+
+            {/* Bottom-Left Dynamic Cartographic Scale Bar */}
+            <div className="pointer-events-none absolute bottom-7 left-3 flex flex-col items-start gap-0.5">
+              <span className="text-[11px] font-semibold tabular-nums text-slate-800 dark:text-slate-200 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                {scaleBar.label}
+              </span>
+              <span
+                className="block h-1.5 border-l-2 border-b-2 border-r-2 border-slate-800 dark:border-slate-200"
+                style={{ width: `${scaleBar.widthPx}px` }}
+              />
+            </div>
+
+            {/* Bottom-Right Recenter / Fit Route Button */}
+            <button
+              type="button"
+              aria-label="Fit route"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={fitRouteToView}
+              className="absolute bottom-7 right-3 w-10 h-10 rounded-2xl bg-white/95 dark:bg-[#14181F]/92 backdrop-blur-md border border-black/[0.05] dark:border-slate-700/80 text-slate-700 dark:text-slate-200 flex items-center justify-center shadow-[0_4px_14px_rgba(15,23,42,0.1)] cursor-pointer hover:bg-white dark:hover:bg-slate-800 transition-colors"
+            >
+              <LocateFixed className="w-[18px] h-[18px]" strokeWidth={2} />
+            </button>
+          </>
+        )}
+
+        {interactive && !isShowcase && (
           <>
             <div className="absolute top-2.5 left-2.5 flex items-center gap-0.5 p-1 rounded-xl bg-white/92 dark:bg-[#14181F]/92 backdrop-blur-md border border-slate-200 dark:border-slate-700/80 shadow-sm">
               <button
@@ -1118,8 +1431,340 @@ export function InteractiveGpsMap({
         )}
       </div>
 
-      {/* Synchronized Scrubber Slider + Live Point Telemetry */}
-      {interactive && (
+      {/* Synchronized Scrubber & Telemetry Drawer */}
+      {interactive && isShowcase && (
+        <div className="-mt-4 relative z-20 rounded-t-[24px] rounded-b-[26px] bg-[#FFFFFF] pt-2.5 pb-5 px-4 sm:px-5 shadow-[0_-8px_24px_rgba(15,23,42,0.06)]">
+          {/* Top Centered Sheet Grab Handle */}
+          <div className="w-9 h-1 rounded-full bg-slate-200 mx-auto mb-3.5" />
+
+          {/* Playback + Progress Slider + Percentage */}
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              aria-label={isPlaying ? (lang === 'zh' ? '暂停回放' : 'Pause') : (lang === 'zh' ? '回放轨迹' : 'Play route')}
+              className="w-9 h-9 rounded-full bg-[#FC4C02] hover:bg-[#E34402] text-white shadow-[0_4px_12px_rgba(252,76,2,0.3)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </button>
+
+            <div className="relative flex-1 h-7 flex items-center">
+              <div className="w-full h-2 rounded-full bg-slate-200/85 overflow-hidden">
+                <div
+                  className="h-full bg-[#FC4C02] rounded-full"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-[2.5px] border-[#FC4C02] shadow-sm"
+                style={{ left: `${progressPct}%` }}
+              />
+              <input
+                type="range"
+                min={0}
+                max={geoEntries.length - 1}
+                value={activeGeoIdx}
+                onChange={(e) => {
+                  setIsPlaying(false);
+                  const idx = Number(e.target.value);
+                  playIdxRef.current = idx;
+                  const target = geoEntries[idx];
+                  if (target) setActiveOrigIndex(target.origIndex);
+                }}
+                aria-label={lang === 'zh' ? '拖动查看轨迹详情' : 'Scrub route telemetry'}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </div>
+
+            <span className="text-sm font-bold text-[#FC4C02] tabular-nums w-11 text-right shrink-0">
+              {progressPct}%
+            </span>
+          </div>
+
+          {/* 4x2 Centered Telemetry Grid with Hairline Dividers */}
+          {(() => {
+            const isAtEnd =
+              geoEntries.length > 1 &&
+              activeGeoIdx === geoEntries.length - 1 &&
+              Boolean(rideSummary);
+
+            const splitNumUnit = (formatted: string, isTime = false) => {
+              if (formatted === '—') return { num: '—', unit: '', isEmpty: true };
+              if (isTime) return { num: formatted, unit: '', isEmpty: false };
+              const idx = formatted.lastIndexOf(' ');
+              if (idx > 0) {
+                return {
+                  num: formatted.slice(0, idx),
+                  unit: formatted.slice(idx + 1),
+                  isEmpty: false,
+                };
+              }
+              return { num: formatted, unit: '', isEmpty: false };
+            };
+
+            const speedCell = splitNumUnit(
+              formatSpeedKmh(isAtEnd ? rideSummary?.avgSpeedMps ?? activeGeo.speed : activeGeo.speed)
+            );
+            const distCell = splitNumUnit(
+              formatDistanceKm(isAtEnd ? rideSummary?.distanceMeters ?? activeGeo.distance : activeGeo.distance)
+            );
+            const formatClockDurationCell = (secVal: number | null | undefined) => {
+              if (secVal === null || secVal === undefined || Number.isNaN(secVal)) {
+                return { num: '—', unit: '', isEmpty: true };
+              }
+              const totalSec = Math.max(0, Math.round(secVal));
+              if (totalSec >= 3600) {
+                const h = Math.floor(totalSec / 3600);
+                const m = Math.floor((totalSec % 3600) / 60);
+                return { num: `${h}:${String(m).padStart(2, '0')}`, unit: 'h:m', isEmpty: false };
+              }
+              const m = Math.floor(totalSec / 60);
+              const s = totalSec % 60;
+              return { num: `${m}:${String(s).padStart(2, '0')}`, unit: 'm:s', isEmpty: false };
+            };
+
+            const timeSec = isAtEnd ? rideSummary?.movingTimeSeconds ?? elapsedSec : elapsedSec;
+            const timeCell = formatClockDurationCell(timeSec);
+
+            const ascentCell = splitNumUnit(
+              formatElevation(
+                isAtEnd &&
+                  rideSummary?.totalAscentMeters !== null &&
+                  rideSummary?.totalAscentMeters !== undefined
+                  ? rideSummary.totalAscentMeters
+                  : activeGeo.altitude
+              )
+            );
+            const caloriesVal =
+              rideSummary?.totalCalories !== null && rideSummary?.totalCalories !== undefined
+                ? String(Math.round(rideSummary.totalCalories))
+                : '—';
+            const hrCell = splitNumUnit(
+              formatHeartRate(isAtEnd ? rideSummary?.avgHeartRate ?? activeGeo.heartRate : activeGeo.heartRate)
+            );
+            const avgSpdCell = splitNumUnit(formatSpeedKmh(rideSummary?.avgSpeedMps));
+            const maxSpdCell = splitNumUnit(formatSpeedKmh(rideSummary?.maxSpeedMps));
+
+            const powerCell = splitNumUnit(
+              formatPower(isAtEnd ? rideSummary?.avgPower ?? activeGeo.power : activeGeo.power)
+            );
+            const cadenceCell = splitNumUnit(
+              formatCadence(isAtEnd ? rideSummary?.avgCadence ?? activeGeo.cadence : activeGeo.cadence)
+            );
+            const tempVal = isAtEnd
+              ? rideSummary?.avgTemperatureC ?? activeGeo.temperature
+              : activeGeo.temperature;
+            const tempCell =
+              tempVal !== null && tempVal !== undefined && Number.isFinite(tempVal)
+                ? { num: tempVal.toFixed(1), unit: '°C', isEmpty: false }
+                : { num: '—', unit: '', isEmpty: true };
+            const descentCell = splitNumUnit(formatElevation(rideSummary?.totalDescentMeters));
+            const elapsedTimeCell = formatClockDurationCell(rideSummary?.elapsedTimeSeconds);
+            const maxHrCell = splitNumUnit(formatHeartRate(rideSummary?.maxHeartRate));
+            const maxPowerCell = splitNumUnit(formatPower(rideSummary?.maxPower));
+            const npCell = splitNumUnit(formatPower(rideSummary?.normalizedPower));
+
+            const row1 = [
+              {
+                key: 'time',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '累计时长'
+                    : 'Total Time'
+                  : lang === 'zh'
+                  ? '骑行时长'
+                  : 'Time',
+                ...timeCell,
+              },
+              {
+                key: 'dist',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '累计距离'
+                    : 'Total Dist'
+                  : lang === 'zh'
+                  ? '骑行距离'
+                  : 'Dist',
+                ...distCell,
+              },
+              {
+                key: 'speed',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '平均速度'
+                    : 'Avg Spd'
+                  : lang === 'zh'
+                  ? '实时速度'
+                  : 'Speed',
+                ...speedCell,
+              },
+              {
+                key: 'ascent',
+                label:
+                  isAtEnd &&
+                  rideSummary?.totalAscentMeters !== null &&
+                  rideSummary?.totalAscentMeters !== undefined
+                    ? lang === 'zh'
+                      ? '爬升高度'
+                      : 'Ascent'
+                    : lang === 'zh'
+                    ? '当前海拔'
+                    : 'Altitude',
+                ...ascentCell,
+              },
+            ];
+
+            const row2 = [
+              {
+                key: 'cal',
+                label: lang === 'zh' ? '消耗热量' : 'Calories',
+                num: caloriesVal,
+                unit: caloriesVal !== '—' ? 'kcal' : '',
+                isEmpty: caloriesVal === '—',
+              },
+              {
+                key: 'hr',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '平均心率'
+                    : 'Avg HR'
+                  : lang === 'zh'
+                  ? '实时心率'
+                  : 'HR',
+                ...hrCell,
+              },
+              {
+                key: 'avgspd',
+                label: lang === 'zh' ? '综合均速' : 'Avg Speed',
+                ...avgSpdCell,
+              },
+              {
+                key: 'maxspd',
+                label: lang === 'zh' ? '历史极速' : 'Max Speed',
+                ...maxSpdCell,
+              },
+            ];
+
+            const row3 = [
+              {
+                key: 'cadence',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '平均踏频'
+                    : 'Avg Cad'
+                  : lang === 'zh'
+                  ? '实时踏频'
+                  : 'Cadence',
+                ...cadenceCell,
+              },
+              {
+                key: 'temp',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '平均气温'
+                    : 'Avg Temp'
+                  : lang === 'zh'
+                  ? '实时温度'
+                  : 'Temp',
+                ...tempCell,
+              },
+              {
+                key: 'descent',
+                label: lang === 'zh' ? '累计下降' : 'Descent',
+                ...descentCell,
+              },
+              {
+                key: 'elapsed',
+                label: lang === 'zh' ? '总耗时' : 'Elapsed',
+                ...elapsedTimeCell,
+              },
+            ];
+
+            const row4 = [
+              {
+                key: 'maxhr',
+                label: lang === 'zh' ? '峰值心率' : 'Max HR',
+                ...maxHrCell,
+              },
+              {
+                key: 'power',
+                label: isAtEnd
+                  ? lang === 'zh'
+                    ? '平均功率'
+                    : 'Avg Pwr'
+                  : lang === 'zh'
+                  ? '实时功率'
+                  : 'Power',
+                ...powerCell,
+              },
+              {
+                key: 'maxpwr',
+                label: lang === 'zh' ? '峰值功率' : 'Max Pwr',
+                ...maxPowerCell,
+              },
+              {
+                key: 'np',
+                label: lang === 'zh' ? '标准化功率' : 'NP',
+                ...npCell,
+              },
+            ];
+
+            const renderRow = (cells: typeof row1, rowClass: string) => (
+              <div className={`grid grid-cols-4 ${rowClass}`}>
+                {cells.map(({ key, label, num, unit, isEmpty }) => (
+                  <div
+                    key={key}
+                    className="min-w-0 px-1 flex flex-col items-center justify-start text-center"
+                  >
+                    <div className="text-[11px] sm:text-xs font-medium text-[#374151] whitespace-nowrap truncate max-w-full">
+                      {label}
+                    </div>
+
+                    <div className="mt-1.5 tabular-nums leading-none whitespace-nowrap">
+                      {isEmpty ? (
+                        <span className="text-[20px] sm:text-[26px] font-extrabold text-slate-300">
+                          —
+                        </span>
+                      ) : (
+                        <span className="text-[20px] sm:text-[26px] font-extrabold tracking-tight text-[#111827]">
+                          {num}
+                        </span>
+                      )}
+                    </div>
+
+                    {unit && (
+                      <div className="mt-1 text-[10px] sm:text-[11px] font-medium text-[#6B7280] leading-none">
+                        {unit}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+
+            return (
+              <div className="pt-3.5">
+                {renderRow(row1, 'pb-3.5')}
+                {renderRow(row2, showExtendedTelemetry ? 'py-3.5' : 'pt-3.5')}
+                {showExtendedTelemetry && (
+                  <>
+                    {renderRow(row3, 'py-3.5')}
+                    {renderRow(row4, 'pt-3.5')}
+                  </>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* Default Scrubber Slider + Live Point Telemetry (for Detail Sheet) */}
+      {interactive && !isShowcase && (
         <div className="p-3.5 sm:p-4 rounded-2xl bg-[#FAF8F7] dark:bg-[#0F1319] border border-black/[0.04] dark:border-slate-800/90 space-y-3">
           <input
             type="range"

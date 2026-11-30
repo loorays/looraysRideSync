@@ -29,18 +29,20 @@ export function BottomNav({
 
   return (
     <>
-      {/* Mobile Bottom Tab Bar */}
+      {/* Mobile Bottom Tab Bar (Icon-only) */}
       <nav
         aria-label="Main Navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#11151B]/95 backdrop-blur-md border-t border-black/[0.05] dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(15,23,42,0.03)] pb-safe"
       >
-        <div className="grid grid-cols-4 h-16 max-w-xl mx-auto">
+        <div className="grid grid-cols-4 h-14 max-w-xl mx-auto">
           {navItems.map(({ id, label, icon }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
                 type="button"
+                aria-label={label}
+                title={label}
                 onClick={() => onChangeTab(id)}
                 className={`relative flex flex-col items-center justify-center min-h-[44px] transition-colors cursor-pointer whitespace-nowrap ${
                   active
@@ -49,7 +51,7 @@ export function BottomNav({
                 }`}
               >
                 <div className="relative flex items-center justify-center">
-                  <AppIcon name={icon} filled={active} className="text-[23px]" />
+                  <AppIcon name={icon} filled={active} className="text-[25px]" />
                   {id === 'upload' && pendingCount > 0 && (
                     <span className="absolute -top-1 -right-2.5 text-[10px] tabular-nums font-bold text-[#FC4C02]">
                       {pendingCount}
@@ -57,16 +59,9 @@ export function BottomNav({
                   )}
                 </div>
                 <span
-                  className={`text-[11px] tracking-tight mt-0.5 leading-none ${
-                    active ? 'font-semibold' : 'font-medium'
-                  }`}
-                >
-                  {label}
-                </span>
-                <span
                   aria-hidden="true"
                   className={`mt-1 h-[3px] rounded-full transition-all ${
-                    active ? 'w-6 bg-[#FC4C02]' : 'w-0 bg-transparent'
+                    active ? 'w-5 bg-[#FC4C02]' : 'w-0 bg-transparent'
                   }`}
                 />
               </button>

@@ -12,14 +12,15 @@ interface RideTelemetryChartsProps {
 }
 
 interface SeriesConfig {
-  id: 'speed' | 'cadence' | 'altitude';
+  id: 'speed' | 'heartRate' | 'temperature' | 'cadence' | 'altitude' | 'grade';
   titleZh: string;
   titleEn: string;
   unit: string;
   color: string;
   decimals: number;
   summaryMode: 'avgMax' | 'minMax';
-  extract: (p: GpsPoint) => number | null;
+  signed?: boolean;
+  extract: (p: GpsPoint, origIndex: number, grades: (number | null)[]) => number | null;
 }
 
 const SERIES_CONFIGS: SeriesConfig[] = [
@@ -32,6 +33,27 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     decimals: 1,
     summaryMode: 'avgMax',
     extract: (p) => (p.speed !== null && p.speed >= 0 ? p.speed * 3.6 : null),
+  },
+  {
+    id: 'heartRate',
+    titleZh: '心率',
+    titleEn: 'Heart Rate',
+    unit: 'bpm',
+    color: '#F43F5E',
+    decimals: 0,
+    summaryMode: 'avgMax',
+    extract: (p) => (p.heartRate !== null && p.heartRate > 0 ? p.heartRate : null),
+  },
+  {
+    id: 'temperature',
+    titleZh: '温度',
+    titleEn: 'Temperature',
+    unit: '°C',
+    color: '#F59E0B',
+    decimals: 1,
+    summaryMode: 'minMax',
+    extract: (p) =>
+      p.temperature !== null && Number.isFinite(p.temperature) ? p.temperature : null,
   },
   {
     id: 'cadence',
@@ -53,7 +75,107 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     summaryMode: 'minMax',
     extract: (p) => p.altitude,
   },
+  {
+    id: 'grade',
+    titleZh: '坡度',
+    titleEn: 'Grade',
+    unit: '%',
+    color: '#8B5CF6',
+    decimals: 1,
+    summaryMode: 'minMax',
+    signed: true,
+    extract: (_p, origIndex, grades) => grades[origIndex] ?? null,
+  },
 ];
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function computePointGrades(points: GpsPoint[]): (number | null)[] {
+  const n = points.length;
+  if (n < 2) return new Array(n).fill(null);
+
+  const cumDist: number[] = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    if (
+      curr.distance !== null &&
+      Number.isFinite(curr.distance) &&
+      curr.distance >= cumDist[i - 1]
+    ) {
+      cumDist[i] = curr.distance;
+    } else if (
+      Number.isFinite(prev.lat) &&
+      Number.isFinite(prev.lng) &&
+      Number.isFinite(curr.lat) &&
+      Number.isFinite(curr.lng)
+    ) {
+      cumDist[i] = cumDist[i - 1] + haversineMeters(prev.lat, prev.lng, curr.lat, curr.lng);
+    } else {
+      cumDist[i] = cumDist[i - 1];
+    }
+  }
+
+  const rawGrades: (number | null)[] = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) {
+    const alt = points[i].altitude;
+    if (alt === null || !Number.isFinite(alt)) continue;
+
+    let leftIdx = i;
+    for (let l = i - 1; l >= 0; l--) {
+      if (points[l].altitude !== null && Number.isFinite(points[l].altitude)) {
+        leftIdx = l;
+        if (cumDist[i] - cumDist[l] >= 25) break;
+      }
+    }
+
+    let rightIdx = i;
+    for (let r = i + 1; r < n; r++) {
+      if (points[r].altitude !== null && Number.isFinite(points[r].altitude)) {
+        rightIdx = r;
+        if (cumDist[r] - cumDist[i] >= 25) break;
+      }
+    }
+
+    const dDist = cumDist[rightIdx] - cumDist[leftIdx];
+    const leftAlt = points[leftIdx].altitude;
+    const rightAlt = points[rightIdx].altitude;
+    if (
+      dDist >= 12 &&
+      leftAlt !== null &&
+      rightAlt !== null &&
+      Number.isFinite(leftAlt) &&
+      Number.isFinite(rightAlt)
+    ) {
+      const pct = ((rightAlt - leftAlt) / dDist) * 100;
+      rawGrades[i] = Math.max(-25, Math.min(25, pct));
+    }
+  }
+
+  return rawGrades.map((g, i) => {
+    if (g === null) return null;
+    let sum = g;
+    let count = 1;
+    if (i > 0 && rawGrades[i - 1] !== null) {
+      sum += rawGrades[i - 1]!;
+      count += 1;
+    }
+    if (i < n - 1 && rawGrades[i + 1] !== null) {
+      sum += rawGrades[i + 1]!;
+      count += 1;
+    }
+    return sum / count;
+  });
+}
 
 function buildSmoothPath(pts: { x: number; y: number }[]): string {
   if (pts.length === 0) return '';
@@ -108,13 +230,17 @@ export function RideTelemetryCharts({
     return arr;
   }, [points]);
 
+  const pointGrades = useMemo(() => computePointGrades(points), [points]);
+
   const seriesModels = useMemo(() => {
     const w = 360;
     const h = 76;
     const padY = 8;
 
     return SERIES_CONFIGS.map((cfg) => {
-      const rawValues = sampled.map((item) => cfg.extract(item.point));
+      const rawValues = sampled.map((item) =>
+        cfg.extract(item.point, item.origIndex, pointGrades)
+      );
       const valid = rawValues.filter((v): v is number => v !== null && Number.isFinite(v));
 
       if (valid.length < 2) {
@@ -134,7 +260,7 @@ export function RideTelemetryCharts({
           lastKnown = v;
         }
         const x = sampled.length > 1 ? (i / (sampled.length - 1)) * w : w / 2;
-        const norm = (lastKnown - minVal) / span;
+        const norm = maxVal === minVal ? 0.5 : (lastKnown - minVal) / span;
         const y = h - padY - norm * (h - padY * 2);
         coords.push({ x, y, value: lastKnown, origIndex: sampled[i].origIndex });
       }
@@ -154,8 +280,11 @@ export function RideTelemetryCharts({
       }
 
       const activeCoord = coords[activeSampleIdx];
-      const exactPoint = points[Math.min(currentIndex, points.length - 1)];
-      const exactVal = exactPoint ? cfg.extract(exactPoint) : null;
+      const clampedIdx = Math.min(currentIndex, points.length - 1);
+      const exactPoint = points[clampedIdx];
+      const exactVal = exactPoint
+        ? cfg.extract(exactPoint, clampedIdx, pointGrades)
+        : null;
 
       return {
         cfg,
@@ -171,7 +300,7 @@ export function RideTelemetryCharts({
         displayVal: exactVal ?? activeCoord?.value ?? null,
       };
     });
-  }, [currentIndex, points, sampled]);
+  }, [currentIndex, pointGrades, points, sampled]);
 
   if (points.length < 2) {
     return null;
@@ -184,7 +313,7 @@ export function RideTelemetryCharts({
   };
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
       {seriesModels.map((model, idx) => {
         const { cfg } = model;
         const title = lang === 'zh' ? cfg.titleZh : cfg.titleEn;
@@ -193,7 +322,7 @@ export function RideTelemetryCharts({
           return (
             <div
               key={cfg.id}
-              className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F1319] border border-slate-200/80 dark:border-slate-800/90 flex flex-col justify-between min-h-[124px]"
+              className="p-3.5 rounded-2xl bg-white/95 dark:bg-[#14181F] border border-black/[0.05] dark:border-slate-800/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-none flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -209,13 +338,17 @@ export function RideTelemetryCharts({
         }
 
         const gradId = `telemetry-grad-${cfg.id}-${chartKey}`;
-        const fmt = (val: number | null) =>
-          val !== null ? val.toFixed(cfg.decimals) : '—';
+        const fmt = (val: number | null) => {
+          if (val === null) return '—';
+          const fixed = val.toFixed(cfg.decimals);
+          if (cfg.signed && Number(fixed) > 0) return `+${fixed}`;
+          return fixed;
+        };
 
         return (
           <div
             key={cfg.id}
-            className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F1319] border border-slate-200/80 dark:border-slate-800/90 flex flex-col gap-2"
+            className="p-3.5 rounded-2xl bg-white/95 dark:bg-[#14181F] border border-black/[0.05] dark:border-slate-800/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-none flex flex-col gap-2"
           >
             {/* Header with live scrubbed value */}
             <div className="flex items-baseline justify-between gap-2">

@@ -54,10 +54,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#FAF8F7] dark:bg-[#0B0D10] text-[#15181E] dark:text-slate-100 flex flex-col lg:flex-row relative">
-      {/* Subtle warm radial ambient glow at top in light mode */}
+      {/* Ambient layered gradient backdrop for iOS frosted-glass card refraction */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_85%_60%_at_75%_0%,rgba(252,76,2,0.05),transparent_70%)] dark:hidden"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[620px] bg-[radial-gradient(ellipse_60%_50%_at_22%_58%,rgba(252,76,2,0.13),transparent_70%),radial-gradient(ellipse_55%_45%_at_82%_45%,rgba(56,189,248,0.11),transparent_70%),radial-gradient(ellipse_50%_45%_at_75%_10%,rgba(251,146,60,0.08),transparent_68%)] dark:bg-[radial-gradient(ellipse_55%_45%_at_25%_55%,rgba(252,76,2,0.10),transparent_70%),radial-gradient(ellipse_50%_40%_at_80%_48%,rgba(59,130,246,0.09),transparent_70%)]"
       />
 
       {/* Mobile Compact Header with Logo & clean Language Switch */}
@@ -89,7 +89,7 @@ export default function App() {
       />
 
       {/* Main Content Workspace */}
-      <main className="flex-1 min-w-0 pb-24 lg:pb-12">
+      <main className="relative z-10 flex-1 min-w-0 pb-24 lg:pb-12">
         <div className="w-full px-4 sm:px-6 lg:px-8 py-5 lg:py-7">
           <AnimatePresence>
             {notice && (

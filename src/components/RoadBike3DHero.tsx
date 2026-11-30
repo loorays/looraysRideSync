@@ -561,7 +561,7 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
   }, []);
 
   return (
-    <div className="relative w-full overflow-hidden select-none pb-7 sm:pb-6">
+    <div className="relative w-full overflow-hidden select-none pb-0">
       {/* Soft warm studio curved backdrop glow in light mode */}
       <div
         aria-hidden="true"
