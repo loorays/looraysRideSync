@@ -54,19 +54,34 @@ interface DashboardPageProps {
   onDeleteRide: (rideId: string) => void;
 }
 
-function buildSmoothSvgCurve(points: { x: number; y: number }[]): string {
+function buildSmoothSvgCurve(
+  points: { x: number; y: number }[],
+  minY = 6,
+  maxY = 52
+): string {
   if (points.length === 0) return '';
   if (points.length === 1) return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1];
-    const curr = points[i];
-    const midX = ((prev.x + curr.x) / 2).toFixed(1);
-    const midY = ((prev.y + curr.y) / 2).toFixed(1);
-    d += ` Q${prev.x.toFixed(1)},${prev.y.toFixed(1)} ${midX},${midY}`;
+  if (points.length === 2) {
+    const [p0, p1] = points;
+    const midX = (p0.x + p1.x) / 2;
+    return `M${p0.x.toFixed(1)},${p0.y.toFixed(1)} C${midX.toFixed(1)},${p0.y.toFixed(1)} ${midX.toFixed(1)},${p1.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
   }
-  const last = points[points.length - 1];
-  d += ` L${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+
+  const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
+  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
   return d;
 }
 
@@ -590,14 +605,14 @@ export function DashboardPage({
             </div>
           </div>
 
-          {/* Glowing Orange Area Sparkline */}
-          <div className="mt-2 px-0.5 relative">
+          {/* Glowing Theme-Tinted Area Sparkline (Recent 3 Rides Comparison) */}
+          <div className="mt-2 px-1.5">
             {distanceSpark ? (
-              <>
+              <div className="relative w-full">
                 <svg
                   viewBox="0 0 180 58"
                   preserveAspectRatio="none"
-                  className="w-full h-10 sm:h-12 block"
+                  className="w-full h-10 sm:h-12 block overflow-visible"
                   aria-hidden="true"
                 >
                   <defs>
@@ -621,21 +636,22 @@ export function DashboardPage({
                     <span
                       key={idx}
                       aria-hidden="true"
-                      className={`pointer-events-none absolute w-2 h-2 rounded-full bg-white dark:bg-[#161A22] border-2 border-[var(--accent)] -translate-y-1/2 ${
-                        idx === 0 ? 'translate-x-0' : '-translate-x-1/2'
-                      }`}
+                      className="pointer-events-none absolute w-2 h-2 rounded-full bg-white dark:bg-[#161A22] border-2 border-[var(--accent)] -translate-x-1/2 -translate-y-1/2"
                       style={{
-                        left: idx === 0 ? '2px' : `${(pt.x / 180) * 100}%`,
+                        left: `${(pt.x / 180) * 100}%`,
                         top: `${(pt.y / 58) * 100}%`,
                       }}
                     />
                   ))}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--accent)] ring-4 ring-[rgb(var(--accent-rgb)/0.2)] border-[1.5px] border-white -translate-y-1/2"
-                  style={{ top: `${(distanceSpark.last.y / 58) * 100}%` }}
+                  className="pointer-events-none absolute w-2.5 h-2.5 rounded-full bg-[var(--accent)] ring-4 ring-[rgb(var(--accent-rgb)/0.2)] border-[1.5px] border-white -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: `${(distanceSpark.last.x / 180) * 100}%`,
+                    top: `${(distanceSpark.last.y / 58) * 100}%`,
+                  }}
                 />
-              </>
+              </div>
             ) : (
               <svg
                 viewBox="0 0 180 58"

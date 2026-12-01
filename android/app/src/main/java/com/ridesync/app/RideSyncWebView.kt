@@ -22,6 +22,8 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
 class RideSyncWebView : AppCompatActivity() {
@@ -161,6 +163,10 @@ class RideSyncWebView : AppCompatActivity() {
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val scheme = request?.url?.scheme?.lowercase()
+                if (scheme != null && scheme != "http" && scheme != "https") {
+                    return true
+                }
                 return false
             }
 
@@ -195,6 +201,20 @@ class RideSyncWebView : AppCompatActivity() {
         root.addView(progressBar)
         root.addView(wv)
         setContentView(root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            topBar.setPadding(
+                dp(12) + bars.left,
+                dp(10) + bars.top,
+                dp(12) + bars.right,
+                dp(10)
+            )
+            root.setPadding(0, 0, 0, bars.bottom)
+            insets
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

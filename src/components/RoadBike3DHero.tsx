@@ -156,20 +156,16 @@ export function RoadBikeFallbackSvg() {
         <line x1="333" y1="134" x2="341" y2="131" />
       </g>
 
-      {/* Metallic Champagne-Silver XDS & AD300 Decals */}
-      <text
-        x="252"
-        y="128"
-        textAnchor="middle"
-        fill="#757168"
-        fontSize="21"
-        fontWeight="900"
-        fontStyle="italic"
-        letterSpacing="1.5"
-        transform="rotate(-39 252 128)"
-      >
-        XDS
-      </text>
+      {/* Exact XDS Down-Tube Logo & AD300 Decals */}
+      <image
+        href="/assets/aistudio/image_59bba9c5.png"
+        x="219"
+        y="116.2"
+        width="68"
+        height="11.6"
+        preserveAspectRatio="xMidYMid meet"
+        transform="rotate(-39.4 253 122)"
+      />
       <text x="155" y="156" textAnchor="middle" fill="#686C75" fontSize="6.5" fontWeight="800">
         AD300
       </text>
@@ -205,8 +201,8 @@ export function RoadBikeInfoLabel(_props: {
         alt="XDS"
         className="h-[12px] sm:h-[14px] w-auto object-contain opacity-80 mix-blend-multiply dark:invert dark:mix-blend-screen dark:opacity-90 select-none pointer-events-none shrink-0"
       />
-      <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white text-right leading-none">
-        XDS AD300
+      <span className="font-[Verdana] italic font-black text-[15px] sm:text-[17px] tracking-[-0.04em] bg-gradient-to-br from-[#15181E] via-[#3A4150] to-[#7B8291] dark:from-white dark:via-slate-200 dark:to-slate-400 bg-clip-text text-transparent text-right leading-none select-none pr-1">
+        AD300
       </span>
     </div>
   );

@@ -244,6 +244,39 @@ export function useRideSync() {
               showNotice('info', curT.toast.duplicateFound);
             }
           }
+
+          const postShareSettings = settingsRef.current;
+          if (postShareSettings.autoScanOnLaunch && postShareSettings.authorizedFolderUri) {
+            try {
+              const scan = await RideSyncNative.scanAuthorizedFolder({
+                folderUri: postShareSettings.authorizedFolderUri,
+              });
+              if (!active) return;
+              let added = 0;
+              let newestId = postShareSettings.selectedRideId;
+              for (const f of scan.files) {
+                const ing = await ingestNativePayload(f);
+                if (ing.added) {
+                  added += 1;
+                  newestId = ing.ride.id;
+                }
+              }
+              if (added > 0) {
+                const nextSettings: AppSettings = {
+                  ...settingsRef.current,
+                  lastScanAt: new Date().toISOString(),
+                  selectedRideId: newestId,
+                };
+                commitSettingsState(nextSettings);
+                await persistSettingsSafely(nextSettings);
+                await refreshData();
+                const curT = translations[nextSettings.language ?? 'zh'];
+                showNotice('info', curT.toast.scanAdded(added));
+              }
+            } catch (scanErr) {
+              console.warn('Auto-scan on launch skipped:', scanErr);
+            }
+          }
         }
       } catch (err) {
         console.error('Init failed:', err);

@@ -28,86 +28,43 @@ function createDecalTexture(
   return tex;
 }
 
-function createXdsDownTubeTexture(): THREE.CanvasTexture {
-  return createDecalTexture(1024, 256, (ctx, w, h) => {
-    // Custom high-contrast geometric XDS logo matching the XDS AD300 downtube
-    ctx.save();
-    ctx.translate(w / 2, h / 2);
+function createXdsDownTubeTexture(isDisposed: () => boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
 
-    const grad = ctx.createLinearGradient(-380, -70, 380, 70);
-    grad.addColorStop(0, '#6c6860');
-    grad.addColorStop(0.45, '#8a857b');
-    grad.addColorStop(0.75, '#736f67');
-    grad.addColorStop(1, '#5e5a52');
-    ctx.fillStyle = grad;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
 
-    // Subtle crisp edge shadow so metallic silver reads unmistakably on pearl white
-    ctx.shadowColor = 'rgba(30, 35, 45, 0.22)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 2;
+  const img = new Image();
+  img.onload = () => {
+    if (isDisposed() || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Preserve exact aspect ratio of the uploaded XDS logo image (399x68)
+    const maxW = 944;
+    const maxH = 196;
+    const imgAspect = img.naturalWidth > 0 && img.naturalHeight > 0
+      ? img.naturalWidth / img.naturalHeight
+      : 399 / 68;
+    let drawW = maxW;
+    let drawH = drawW / imgAspect;
+    if (drawH > maxH) {
+      drawH = maxH;
+      drawW = drawH * imgAspect;
+    }
+    const dx = (canvas.width - drawW) / 2;
+    const dy = (canvas.height - drawH) / 2;
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+    tex.needsUpdate = true;
+  };
+  img.src = '/assets/aistudio/image_59bba9c5.png';
 
-    // --- Letter X (wide dynamic slanted X) ---
-    ctx.beginPath();
-    // Main forward slash
-    ctx.moveTo(-360, 72);
-    ctx.lineTo(-278, 72);
-    ctx.lineTo(-142, -72);
-    ctx.lineTo(-224, -72);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    // Cross stroke
-    ctx.moveTo(-328, -72);
-    ctx.lineTo(-252, -72);
-    ctx.lineTo(-176, 72);
-    ctx.lineTo(-252, 72);
-    ctx.closePath();
-    ctx.fill();
-
-    // --- Letter D (chamfered aero block D with hollow cutout) ---
-    ctx.beginPath();
-    ctx.moveTo(-105, -72);
-    ctx.lineTo(54, -72);
-    ctx.lineTo(98, -36);
-    ctx.lineTo(74, 42);
-    ctx.lineTo(24, 72);
-    ctx.lineTo(-135, 72);
-    ctx.closePath();
-
-    // Inner cutout (counter-clockwise)
-    ctx.moveTo(-66, -34);
-    ctx.lineTo(-82, 34);
-    ctx.lineTo(10, 34);
-    ctx.lineTo(36, 16);
-    ctx.lineTo(48, -22);
-    ctx.lineTo(28, -34);
-    ctx.closePath();
-    ctx.fill('evenodd');
-
-    // --- Letter S (bold geometric racing S) ---
-    ctx.beginPath();
-    ctx.moveTo(156, -72);
-    ctx.lineTo(364, -72);
-    ctx.lineTo(352, -32);
-    ctx.lineTo(192, -32);
-    ctx.lineTo(186, -14);
-    ctx.lineTo(322, -14);
-    ctx.lineTo(350, 12);
-    ctx.lineTo(334, 52);
-    ctx.lineTo(302, 72);
-    ctx.lineTo(106, 72);
-    ctx.lineTo(118, 32);
-    ctx.lineTo(284, 32);
-    ctx.lineTo(290, 14);
-    ctx.lineTo(154, 14);
-    ctx.lineTo(128, -12);
-    ctx.lineTo(142, -52);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore();
-  });
+  return tex;
 }
 
 function createAd300TextTexture(): THREE.CanvasTexture {
@@ -439,8 +396,9 @@ function createAeroWheel(
 export function buildRoadBike(): RoadBikeRig {
   const root = new THREE.Group();
   const textures: THREE.Texture[] = [];
+  let disposed = false;
 
-  const xdsTex = createXdsDownTubeTexture();
+  const xdsTex = createXdsDownTubeTexture(() => disposed);
   const ad300Tex = createAd300TextTexture();
   const brantaSubtleTex = createBrantaTextTexture('#5e636b');
   const brantaSilverTex = createBrantaTextTexture('#d8dce2');
@@ -588,8 +546,8 @@ export function buildRoadBike(): RoadBikeRig {
 
   const dtMid = new THREE.Vector3().lerpVectors(bb, headBottom, 0.52);
   const dtAngle = Math.atan2(headBottom.y - bb.y, headBottom.x - bb.x);
-  for (const zSide of [-0.0195, 0.0195]) {
-    const logo = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.058), xdsDecalMat);
+  for (const zSide of [-0.0188, 0.0188]) {
+    const logo = new THREE.Mesh(new THREE.PlaneGeometry(0.285, 0.07125), xdsDecalMat);
     logo.position.set(dtMid.x, dtMid.y, zSide);
     logo.rotation.z = dtAngle;
     logo.renderOrder = 2;
@@ -970,6 +928,7 @@ export function buildRoadBike(): RoadBikeRig {
   root.add(componentsGroup);
 
   const dispose = () => {
+    disposed = true;
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     root.traverse((obj) => {

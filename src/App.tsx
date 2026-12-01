@@ -68,7 +68,7 @@ export default function App() {
       />
 
       {/* Mobile Compact Header with Logo & clean Language Switch */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
+      <header className="lg:hidden sticky top-0 z-30 min-h-14 py-2 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
         <div className="flex items-center gap-2.5 min-w-0">
           <AppLogo
             className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
