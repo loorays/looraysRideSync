@@ -9,9 +9,13 @@ const IDB_KEY = 'main_db_v1';
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 let dbInstance: Database | null = null;
 let initPromise: Promise<Database> | null = null;
+let idbPromise: Promise<IDBDatabase> | null = null;
+let flushChain: Promise<void> = Promise.resolve();
+let cachedDbBytes: number | null = null;
 
 function openIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(IDB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -19,9 +23,26 @@ function openIdb(): Promise<IDBDatabase> {
         db.createObjectStore(IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const idb = req.result;
+      idb.onversionchange = () => {
+        idb.close();
+        idbPromise = null;
+      };
+      idb.onclose = () => {
+        idbPromise = null;
+      };
+      resolve(idb);
+    };
+    req.onerror = () => {
+      idbPromise = null;
+      reject(req.error);
+    };
+    req.onblocked = () => {
+      idbPromise = null;
+    };
   });
+  return idbPromise;
 }
 
 async function loadSavedDbBytes(): Promise<Uint8Array | null> {
@@ -49,8 +70,9 @@ async function persistDbBytes(bytes: Uint8Array): Promise<void> {
       const tx = idb.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
       const req = store.put(bytes, IDB_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? req.error);
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
     });
   } catch (err) {
     console.warn('Failed to persist SQLite snapshot to IndexedDB:', err);
@@ -92,25 +114,38 @@ export async function getSqliteDb(): Promise<Database> {
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
-    if (!sqlPromise) {
-      sqlPromise = initSqlJs({
-        locateFile: () => wasmUrl,
-      });
+    try {
+      if (!sqlPromise) {
+        sqlPromise = initSqlJs({
+          locateFile: () => wasmUrl,
+        });
+      }
+      const SQL = await sqlPromise;
+      const saved = await loadSavedDbBytes();
+      const db = saved ? new SQL.Database(saved) : new SQL.Database();
+      createSchema(db);
+      cachedDbBytes = saved ? saved.byteLength : db.export().byteLength;
+      dbInstance = db;
+      return db;
+    } catch (err) {
+      initPromise = null;
+      sqlPromise = null;
+      throw err;
     }
-    const SQL = await sqlPromise;
-    const saved = await loadSavedDbBytes();
-    const db = saved ? new SQL.Database(saved) : new SQL.Database();
-    createSchema(db);
-    dbInstance = db;
-    return db;
   })();
 
   return initPromise;
 }
 
-async function flushDb(db: Database): Promise<void> {
-  const bytes = db.export();
-  await persistDbBytes(bytes);
+function flushDb(db: Database): Promise<void> {
+  flushChain = flushChain
+    .catch(() => undefined)
+    .then(async () => {
+      const bytes = db.export();
+      cachedDbBytes = bytes.byteLength;
+      await persistDbBytes(bytes);
+    });
+  return flushChain;
 }
 
 export async function findRideBySha256(sha256: string): Promise<RideRecord | null> {
@@ -212,6 +247,8 @@ export async function clearAllRideIndexRecords(): Promise<void> {
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   language: 'zh',
+  appName: 'looraysRideSync',
+  accentColor: null,
   authorizedFolderLabel: null,
   authorizedFolderUri: null,
   autoScanOnLaunch: true,
@@ -267,7 +304,8 @@ export async function getSqliteStats(): Promise<{ recordCount: number; dbBytes: 
   const db = await getSqliteDb();
   const res = db.exec('SELECT COUNT(*) FROM rides');
   const count = res.length > 0 ? Number(res[0].values[0][0]) : 0;
-  const bytes = db.export().byteLength;
+  const bytes = cachedDbBytes ?? db.export().byteLength;
+  cachedDbBytes = bytes;
   return { recordCount: count, dbBytes: bytes };
 }
 

@@ -1,8 +1,11 @@
 const RAW_IDB_NAME = 'ridesync_private_vault';
 const RAW_IDB_STORE = 'raw_fit_files';
 
+let vaultIdbPromise: Promise<IDBDatabase> | null = null;
+
 function openVaultIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (vaultIdbPromise) return vaultIdbPromise;
+  vaultIdbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(RAW_IDB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -10,9 +13,26 @@ function openVaultIdb(): Promise<IDBDatabase> {
         db.createObjectStore(RAW_IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const idb = req.result;
+      idb.onversionchange = () => {
+        idb.close();
+        vaultIdbPromise = null;
+      };
+      idb.onclose = () => {
+        vaultIdbPromise = null;
+      };
+      resolve(idb);
+    };
+    req.onerror = () => {
+      vaultIdbPromise = null;
+      reject(req.error);
+    };
+    req.onblocked = () => {
+      vaultIdbPromise = null;
+    };
   });
+  return vaultIdbPromise;
 }
 
 // Saves untouched original FIT bytes in the app's private vault keyed by SHA-256
@@ -25,8 +45,9 @@ export async function saveRawFitToPrivateVault(
     const tx = idb.transaction(RAW_IDB_STORE, 'readwrite');
     const store = tx.objectStore(RAW_IDB_STORE);
     const req = store.put(buffer.slice(0), sha256);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? req.error);
+    tx.onabort = () => reject(tx.error ?? new Error('Vault write aborted'));
   });
 }
 

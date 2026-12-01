@@ -4,6 +4,13 @@
 @layer base {
   :root {
     --font-unified: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+    --accent: #FC4C02;
+    --accent-hover: #E34402;
+    --accent-light: #FF6B2B;
+    --accent-dark: #DD3800;
+    --accent-tint: #FFF7F3;
+    --accent-peach: #FFEDE2;
+    --accent-rgb: 252 76 2;
   }
 
   html,

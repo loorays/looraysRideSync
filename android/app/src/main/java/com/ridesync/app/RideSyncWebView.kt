@@ -6,49 +6,58 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 
-/**
- * Native Android WebView activity for Strava Smart Web Upload.
- * Preserves normal Strava WebView login cookies without reading or exporting them.
- * Never auto-submits forms or bypasses Strava security checks.
- */
 class RideSyncWebView : AppCompatActivity() {
 
     companion object {
         const val EXTRA_FILE_URI = "extra_file_uri"
         const val EXTRA_FILE_NAME = "extra_file_name"
+        const val EXTRA_MIME_TYPE = "extra_mime_type"
         const val EXTRA_OUTCOME = "extra_outcome"
         const val EXTRA_MESSAGE = "extra_message"
-
-        const val STRAVA_UPLOAD_URL = "https://www.strava.com/upload/select"
+        private const val STRAVA_UPLOAD_URL = "https://www.strava.com/upload/select"
     }
 
-    private lateinit var webView: WebView
-    private lateinit var smartChooser: SmartFileChooser
-    private lateinit var statusLabel: TextView
-    private var preparedUri: Uri? = null
-    private var preparedFileName: String = ""
+    private var webView: WebView? = null
+    private var fileInjected = false
+    private lateinit var statusSubtitle: TextView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var confirmBtn: Button
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val uriStr = intent.getStringExtra(EXTRA_FILE_URI)
-        preparedUri = uriStr?.let { Uri.parse(it) }
-        preparedFileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "ride.fit"
+        val fileUriStr = intent.getStringExtra(EXTRA_FILE_URI)
+        val fileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "ride.fit"
+
+        if (fileUriStr.isNullOrBlank()) {
+            finishWithOutcome("incompatible", "Missing FIT file URI")
+            return
+        }
+
+        val parsedUri = Uri.parse(fileUriStr)
+        if (!canOpenUri(parsedUri)) {
+            finishWithOutcome("incompatible", "FIT file is not available in local vault")
+            return
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -56,149 +65,190 @@ class RideSyncWebView : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor("#0B0D10"))
+            setBackgroundColor(Color.WHITE)
         }
 
-        // Top native action bar
+        // Top Bar
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(24, 20, 24, 20)
-            setBackgroundColor(Color.parseColor("#14181F"))
+            setBackgroundColor(Color.parseColor("#FAF8F7"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
 
-        val cancelBtn = Button(this).apply {
-            text = "返回"
-            setTextColor(Color.WHITE)
+        val closeBtn = Button(this).apply {
+            text = "关闭"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.parseColor("#374151"))
             setBackgroundColor(Color.TRANSPARENT)
-            setOnClickListener {
-                finishWithOutcome("result_pending_confirmation", null)
-            }
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener { handleExit() }
         }
 
-        statusLabel = TextView(this).apply {
-            text = "已就绪：$preparedFileName"
-            setTextColor(Color.parseColor("#E2E8F0"))
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = 16
-                marginEnd = 16
-            }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+
+        val titleView = TextView(this).apply {
+            text = "Strava 上传"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(Color.parseColor("#111827"))
+            paint.isFakeBoldText = true
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
 
-        val confirmBtn = Button(this).apply {
+        statusSubtitle = TextView(this).apply {
+            text = "已就绪: $fileName (点击 Choose Files 自动填入)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.parseColor("#6B7280"))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        titleCol.addView(titleView)
+        titleCol.addView(statusSubtitle)
+
+        confirmBtn = Button(this).apply {
             text = "我已上传"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#FC4C02"))
-            setPadding(28, 12, 28, 12)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
-                finishWithOutcome("user_confirmed_upload", null)
+                finishWithOutcome("user_confirmed_upload")
             }
         }
 
-        topBar.addView(cancelBtn)
-        topBar.addView(statusLabel)
+        topBar.addView(closeBtn)
+        topBar.addView(titleCol)
         topBar.addView(confirmBtn)
 
-        webView = WebView(this).apply {
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(3)
+            )
+        }
+
+        val wv = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
         }
+        webView = wv
 
-        root.addView(topBar)
-        root.addView(webView)
-        setContentView(root)
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(wv, true)
+        }
 
-        configureWebView()
-        webView.loadUrl(STRAVA_UPLOAD_URL)
-    }
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun configureWebView() {
-        val settings: WebSettings = webView.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.allowFileAccess = false
-        settings.allowContentAccess = true
-        settings.loadsImagesAutomatically = true
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
-
-        // Preserve Strava session login state inside WebView naturally
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
-
-        smartChooser = SmartFileChooser(
-            context = this,
-            getPreparedFitUri = { preparedUri },
-            onChooserTriggered = { provided ->
-                runOnUiThread {
-                    if (provided) {
-                        statusLabel.text = "已自动填入：$preparedFileName（请在网页点击上传）"
-                        Toast.makeText(
-                            this,
-                            "已自动选择 $preparedFileName，请在 Strava 网页点击 Upload 完成上传",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        statusLabel.text = "未检测到待上传的 FIT URI"
-                    }
-                }
-            }
-        )
-
-        webView.webChromeClient = smartChooser
-        webView.webViewClient = object : WebViewClient() {
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?
-            ) {
-                if (request?.isForMainFrame == true) {
-                    statusLabel.text = "Strava 网页加载失败，请检查网络或兼容性"
-                }
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                return false
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url != null && url.contains("/upload/select")) {
-                    statusLabel.text = "点击网页 Choose Files 自动选择：$preparedFileName"
-                } else if (url != null && url.contains("/login")) {
-                    statusLabel.text = "请先登录您的 Strava 账号"
+                if (!url.isNullOrBlank() && (url.contains("/activities/") || url.contains("/upload/confirm"))) {
+                    statusSubtitle.text = "检测到 Strava 已提交，可点击右侧「我已上传」"
+                    statusSubtitle.setTextColor(Color.parseColor("#059669"))
                 }
             }
         }
+
+        wv.webChromeClient = SmartFileChooser(
+            pendingFileUri = parsedUri,
+            fileName = fileName,
+            onAutoInjected = { injectedName ->
+                runOnUiThread {
+                    fileInjected = true
+                    statusSubtitle.text = "已自动填入: $injectedName"
+                    statusSubtitle.setTextColor(Color.parseColor("#FC4C02"))
+                }
+            },
+            onProgressChangedCallback = { progress ->
+                runOnUiThread {
+                    progressBar.progress = progress
+                    progressBar.visibility = if (progress in 1..99) View.VISIBLE else View.INVISIBLE
+                }
+            }
+        )
+
+        root.addView(topBar)
+        root.addView(progressBar)
+        root.addView(wv)
+        setContentView(root)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (wv.canGoBack()) {
+                    wv.goBack()
+                } else {
+                    handleExit()
+                }
+            }
+        })
+
+        wv.loadUrl(STRAVA_UPLOAD_URL)
     }
 
-    private fun finishWithOutcome(outcome: String, message: String?) {
+    private fun canOpenUri(uri: Uri): Boolean {
+        return try {
+            contentResolver.openInputStream(uri)?.use { true } ?: false
+        } catch (_: Exception) {
+            val path = uri.path
+            !path.isNullOrBlank() && File(path).exists()
+        }
+    }
+
+    private fun handleExit() {
+        val outcome = if (fileInjected) "result_pending_confirmation" else "cancelled"
+        finishWithOutcome(outcome)
+    }
+
+    private fun finishWithOutcome(outcome: String, message: String? = null) {
         val data = Intent().apply {
             putExtra(EXTRA_OUTCOME, outcome)
-            if (message != null) putExtra(EXTRA_MESSAGE, message)
+            if (!message.isNullOrBlank()) {
+                putExtra(EXTRA_MESSAGE, message)
+            }
         }
         setResult(Activity.RESULT_OK, data)
         finish()
     }
 
-    override fun onBackPressed() {
-        if (this::webView.isInitialized && webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            finishWithOutcome("result_pending_confirmation", null)
-        }
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 
     override fun onDestroy() {
-        if (this::smartChooser.isInitialized) {
-            smartChooser.cancelPendingCallback()
+        webView?.apply {
+            stopLoading()
+            webChromeClient = null
+            destroy()
         }
-        if (this::webView.isInitialized) {
-            webView.destroy()
-        }
+        webView = null
         super.onDestroy()
     }
 }

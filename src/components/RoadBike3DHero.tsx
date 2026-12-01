@@ -9,6 +9,7 @@ import type { Language } from '@/src/i18n/translations';
 interface RoadBike3DHeroProps {
   speedKmh?: number | null;
   lang?: Language;
+  paused?: boolean;
 }
 
 interface SpeedStreak {
@@ -72,7 +73,7 @@ export function RoadBikeFallbackSvg() {
     >
       {/* Dynamic horizontal speed streaks */}
       <g strokeLinecap="round" opacity="0.5">
-        <line x1="12" y1="62" x2="72" y2="62" stroke="#FC4C02" strokeWidth="2">
+        <line x1="12" y1="62" x2="72" y2="62" stroke="var(--accent)" strokeWidth="2">
           <animate attributeName="x1" values="95;10" dur="0.9s" repeatCount="indefinite" />
           <animate attributeName="x2" values="145;55" dur="0.9s" repeatCount="indefinite" />
         </line>
@@ -192,28 +193,34 @@ export function RoadBikeFallbackSvg() {
   );
 }
 
-/** Full-width bottom row: '喜德盛' left-aligned, 'XDS AD300' right-aligned */
-export function RoadBikeInfoLabel({
-  lang = 'zh',
-}: {
+/** Full-width bottom row: XDS logo left-aligned, 'XDS AD300' right-aligned */
+export function RoadBikeInfoLabel(_props: {
   speedKmh?: number | null;
   lang?: Language;
 }) {
   return (
-    <div className="w-full flex flex-row items-baseline justify-between gap-2 whitespace-nowrap">
-      <span className="text-xs sm:text-sm font-semibold tracking-[0.06em] text-slate-600 dark:text-slate-300 text-left">
-        {lang === 'zh' ? '喜德盛' : 'XDS'}
-      </span>
-      <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white text-right">
+    <div className="w-full flex flex-row items-center justify-between gap-2 whitespace-nowrap">
+      <img
+        src="/assets/aistudio/image_59bba9c5.png"
+        alt="XDS"
+        className="h-[12px] sm:h-[14px] w-auto object-contain opacity-80 mix-blend-multiply dark:invert dark:mix-blend-screen dark:opacity-90 select-none pointer-events-none shrink-0"
+      />
+      <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white text-right leading-none">
         XDS AD300
       </span>
     </div>
   );
 }
 
-export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
+export function RoadBike3DHero({
+  speedKmh,
+  lang = 'zh',
+  paused = false,
+}: RoadBike3DHeroProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const speedRef = useRef<number | null>(speedKmh ?? null);
+  const pausedRef = useRef(paused);
+  const resumeLoopRef = useRef<(() => void) | null>(null);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -221,6 +228,13 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
   useEffect(() => {
     speedRef.current = speedKmh ?? null;
   }, [speedKmh]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (!paused) {
+      resumeLoopRef.current?.();
+    }
+  }, [paused]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -251,22 +265,31 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    // Lock canvas strictly to parent dimensions so it can never overflow container
+    renderer.setClearColor(0x000000, 0);
+    // Lock canvas strictly to parent dimensions with borderless transparent background
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.maxWidth = '100%';
     renderer.domElement.style.maxHeight = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.borderStyle = 'none';
+    renderer.domElement.style.borderWidth = '0';
+    renderer.domElement.style.outline = 'none';
+    renderer.domElement.style.background = 'transparent';
     renderer.domElement.style.touchAction = 'none';
 
     container.appendChild(renderer.domElement);
 
+    let isContextLost = false;
     const onContextLost = (e: Event) => {
       e.preventDefault();
+      isContextLost = true;
       setContextLost(true);
     };
     const onContextRestored = () => {
+      isContextLost = false;
       setContextLost(false);
+      scheduleNext();
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
@@ -364,10 +387,30 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
       transparent: true,
       opacity: 0.42,
     });
+    const readCssAccent = () => {
+      const hex = document.documentElement.style.getPropertyValue('--accent').trim();
+      return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#FC4C02';
+    };
+    let lastAccent = readCssAccent();
     const windAccentMat = new THREE.MeshBasicMaterial({
-      color: 0xfc4c02,
+      color: new THREE.Color(lastAccent),
       transparent: true,
       opacity: 0.55,
+    });
+    const accentObserver = new MutationObserver(() => {
+      try {
+        const nextAccent = readCssAccent();
+        if (nextAccent !== lastAccent) {
+          lastAccent = nextAccent;
+          windAccentMat.color.set(nextAccent);
+        }
+      } catch {
+        // Ignore color parse issues
+      }
+    });
+    accentObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style'],
     });
     const roadDashMat = new THREE.MeshBasicMaterial({
       color: 0x64748b,
@@ -462,41 +505,105 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
     });
     resizeObserver.observe(container);
 
-    // Animation loop with Software WebGL pacing
-    let frameId = 0;
+    // Animation loop with visibility / modal pause & Software WebGL pacing
+    let rafId = 0;
+    let timeoutId = 0;
     let disposed = false;
+    let isInViewport = true;
+    let loopActive = false;
+    let activeSync: WebGLSync | null = null;
     const clock = new THREE.Clock();
+
+    const shouldPauseLoop = () =>
+      disposed ||
+      isContextLost ||
+      pausedRef.current ||
+      !isInViewport ||
+      (typeof document !== 'undefined' && document.hidden);
 
     function afterDraw(cb: () => void) {
       const webgl = renderer.getContext() as WebGL2RenderingContext;
       if (!webgl || typeof webgl.fenceSync !== 'function') {
-        frameId = window.setTimeout(cb, 80);
+        timeoutId = window.setTimeout(cb, 80);
         return;
       }
       const sync = webgl.fenceSync(webgl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!sync) {
-        frameId = window.setTimeout(cb, 80);
+        timeoutId = window.setTimeout(cb, 80);
         return;
       }
+      activeSync = sync;
       webgl.flush();
       const poll = () => {
-        if (disposed) {
-          webgl.deleteSync(sync);
+        if (disposed || isContextLost) {
+          if (activeSync) {
+            try {
+              webgl.deleteSync(activeSync);
+            } catch {
+              // Ignore cleanup error
+            }
+            activeSync = null;
+          }
+          loopActive = false;
           return;
         }
         const state = webgl.getSyncParameter(sync, webgl.SYNC_STATUS);
         if (state === webgl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
+          timeoutId = window.setTimeout(poll, 5);
         } else {
-          webgl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          try {
+            webgl.deleteSync(sync);
+          } catch {
+            // Ignore cleanup error
+          }
+          activeSync = null;
+          timeoutId = window.setTimeout(cb, 80);
         }
       };
-      frameId = window.setTimeout(poll, 5);
+      timeoutId = window.setTimeout(poll, 5);
+    }
+
+    function scheduleNext() {
+      if (loopActive || shouldPauseLoop()) return;
+      loopActive = true;
+      clock.getDelta();
+      if (isSoftwareGl) {
+        timeoutId = window.setTimeout(tick, 16);
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    resumeLoopRef.current = scheduleNext;
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        scheduleNext();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          isInViewport = entry.isIntersecting;
+          if (isInViewport) {
+            scheduleNext();
+          }
+        },
+        { threshold: 0.01 }
+      );
+      intersectionObserver.observe(container);
     }
 
     function tick() {
-      if (disposed) return;
+      if (shouldPauseLoop()) {
+        loopActive = false;
+        return;
+      }
       const delta = Math.min(clock.getDelta(), 0.05);
 
       if (!prefersReducedMotion) {
@@ -519,24 +626,44 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
       try {
         renderer.render(scene, camera);
       } catch {
+        loopActive = false;
         setWebglUnavailable(true);
+        return;
+      }
+
+      if (shouldPauseLoop()) {
+        loopActive = false;
         return;
       }
 
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
-        frameId = requestAnimationFrame(tick);
+        rafId = requestAnimationFrame(tick);
       }
     }
 
-    tick();
+    scheduleNext();
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      loopActive = false;
+      resumeLoopRef.current = null;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timeoutId);
+      if (activeSync) {
+        try {
+          const webgl = renderer.getContext() as WebGL2RenderingContext;
+          webgl?.deleteSync(activeSync);
+        } catch {
+          // Ignore sync cleanup error
+        }
+        activeSync = null;
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      intersectionObserver?.disconnect();
       resizeObserver.disconnect();
+      accentObserver.disconnect();
       controls.removeEventListener('start', handleControlStart);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
@@ -561,25 +688,15 @@ export function RoadBike3DHero({ speedKmh, lang = 'zh' }: RoadBike3DHeroProps) {
   }, []);
 
   return (
-    <div className="relative w-full overflow-hidden select-none pb-0">
-      {/* Soft warm studio curved backdrop glow in light mode */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[28px] bg-[radial-gradient(ellipse_75%_80%_at_78%_30%,rgba(248,229,219,0.52),transparent_68%)] dark:hidden"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-5 inset-x-4 h-8 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(15,23,42,0.06),transparent_72%)] dark:hidden"
-      />
-
+    <div className="relative w-full overflow-hidden select-none pb-0 border-0 bg-transparent">
       {/* Large Centered Frameless Bike Stage — maximized scale clipped cleanly inside container */}
       {webglUnavailable ? (
-        <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] flex items-center justify-center overflow-hidden">
+        <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] flex items-center justify-center overflow-hidden border-0 bg-transparent">
           <RoadBikeFallbackSvg />
         </div>
       ) : (
-        <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] overflow-hidden">
-          <div ref={mountRef} className="w-full h-full overflow-hidden" />
+        <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] overflow-hidden border-0 bg-transparent">
+          <div ref={mountRef} className="w-full h-full overflow-hidden border-0 bg-transparent" />
 
           {contextLost && (
             <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-500 dark:text-slate-400 pointer-events-none">

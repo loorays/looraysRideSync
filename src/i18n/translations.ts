@@ -25,7 +25,7 @@ export const translations = {
       totalDistance: '累计距离',
       totalTime: '累计时长',
       totalAscent: '累计爬升',
-      pendingQueue: '待上传',
+      pendingQueue: '骑行天数',
       totalCalories: '累计卡路里',
       overallAvgSpeed: '综合均速',
       overallMaxSpeed: '历史极速',
@@ -78,7 +78,7 @@ export const translations = {
       startSmartUpload: '前往 Strava 上传',
       downloadFit: '下载 .FIT',
       openStravaSite: '打开 Strava 网页',
-      confirmHint: '在网页完成上传后，标记状态：',
+      confirmHint: '上传后标记状态：',
       markPending: '待确认',
       markConfirmed: '我已上传',
       noFileSelected: '未选择待上传的 FIT 文件',
@@ -86,6 +86,13 @@ export const translations = {
     },
     settings: {
       title: '设置',
+      appNameTitle: '应用名称',
+      appNameHint: '仅支持英文字母或数字前缀，将显示为 xxxRideSync',
+      appNamePlaceholder: '输入英文前缀，如 loorays',
+      appNameSave: '保存名称',
+      appNameReset: '恢复默认',
+      appNameInvalid: '仅允许输入英文字母或数字（不能包含中文或特殊符号）',
+      appNameSaved: (name: string) => `应用名称已更新为 ${name}`,
       languageTitle: '语言 / Language',
       langZh: '中文',
       langEn: 'English',
@@ -201,7 +208,7 @@ export const translations = {
       totalDistance: 'Total Distance',
       totalTime: 'Total Time',
       totalAscent: 'Total Ascent',
-      pendingQueue: 'Pending',
+      pendingQueue: 'Riding Days',
       totalCalories: 'Total Calories',
       overallAvgSpeed: 'Avg Speed',
       overallMaxSpeed: 'Top Speed',
@@ -254,7 +261,7 @@ export const translations = {
       startSmartUpload: 'Open Strava Upload',
       downloadFit: 'Download .FIT',
       openStravaSite: 'Open Strava Page',
-      confirmHint: 'After submitting on Strava, mark status:',
+      confirmHint: 'Mark upload status:',
       markPending: 'Pending',
       markConfirmed: 'Uploaded',
       noFileSelected: 'No FIT file selected',
@@ -262,6 +269,13 @@ export const translations = {
     },
     settings: {
       title: 'Settings',
+      appNameTitle: 'App Name',
+      appNameHint: 'English letters or digits only — displayed as xxxRideSync',
+      appNamePlaceholder: 'Enter English prefix, e.g. loorays',
+      appNameSave: 'Save Name',
+      appNameReset: 'Reset',
+      appNameInvalid: 'Only English letters and digits are allowed',
+      appNameSaved: (name: string) => `App name updated to ${name}`,
       languageTitle: 'Language / 语言',
       langZh: '中文',
       langEn: 'English',
@@ -355,4 +369,6 @@ export const translations = {
   },
 } as const;
 
-export type Translations = (typeof translations)[Language];
+export type Translations = Omit<(typeof translations)[Language], 'appName'> & {
+  appName: string;
+};

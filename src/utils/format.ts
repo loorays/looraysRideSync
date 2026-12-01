@@ -134,7 +134,7 @@ export function getStatusTone(status: UploadStatus): string {
     case 'parsed':
       return 'text-sky-600 dark:text-sky-400';
     case 'waiting_web_upload':
-      return 'text-[#FC4C02]';
+      return 'text-[var(--accent)]';
     case 'user_confirmed_upload':
       return 'text-emerald-600 dark:text-emerald-400';
     case 'result_pending_confirmation':

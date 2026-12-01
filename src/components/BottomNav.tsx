@@ -9,6 +9,8 @@ interface BottomNavProps {
   pendingCount: number;
   lang: Language;
   onToggleLanguage: () => void;
+  onRandomizeTheme?: () => void;
+  onResetTheme?: () => void;
   t: Translations;
 }
 
@@ -18,6 +20,8 @@ export function BottomNav({
   pendingCount,
   lang,
   onToggleLanguage,
+  onRandomizeTheme,
+  onResetTheme,
   t,
 }: BottomNavProps) {
   const navItems: { id: AppTab; label: string; icon: string }[] = [
@@ -44,16 +48,16 @@ export function BottomNav({
                 aria-label={label}
                 title={label}
                 onClick={() => onChangeTab(id)}
-                className={`relative flex flex-col items-center justify-center min-h-[44px] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative flex flex-col items-center justify-center min-h-[44px] border-0 outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'text-[#FC4C02]'
+                    ? 'text-[var(--accent)]'
                     : 'text-[#373C47] dark:text-slate-400 hover:text-[#15181E] dark:hover:text-slate-200'
                 }`}
               >
                 <div className="relative flex items-center justify-center">
                   <AppIcon name={icon} filled={active} className="text-[25px]" />
                   {id === 'upload' && pendingCount > 0 && (
-                    <span className="absolute -top-1 -right-2.5 text-[10px] tabular-nums font-bold text-[#FC4C02]">
+                    <span className="absolute -top-1 -right-2.5 text-[10px] tabular-nums font-bold text-[var(--accent)]">
                       {pendingCount}
                     </span>
                   )}
@@ -61,7 +65,7 @@ export function BottomNav({
                 <span
                   aria-hidden="true"
                   className={`mt-1 h-[3px] rounded-full transition-all ${
-                    active ? 'w-5 bg-[#FC4C02]' : 'w-0 bg-transparent'
+                    active ? 'w-5 bg-[var(--accent)]' : 'w-0 bg-transparent'
                   }`}
                 />
               </button>
@@ -74,8 +78,17 @@ export function BottomNav({
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-black/[0.06] dark:border-slate-800/90 bg-white/85 dark:bg-[#11151B] backdrop-blur-md px-5 py-7 justify-between">
         <div>
           <div className="px-2 mb-8 flex items-center gap-2.5">
-            <AppLogo className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgba(252,76,2,0.22)] rounded-[9px]" />
-            <div className="text-xl font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap">
+            <AppLogo
+              className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
+              onRandomizeTheme={onRandomizeTheme}
+              onResetTheme={onResetTheme}
+              title={
+                lang === 'zh'
+                  ? '点击随机改变主题色 · 长按恢复默认'
+                  : 'Click: random theme color · Hold: reset'
+              }
+            />
+            <div className="text-xl font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap truncate">
               {t.appName}
             </div>
           </div>
@@ -88,9 +101,9 @@ export function BottomNav({
                   key={id}
                   type="button"
                   onClick={() => onChangeTab(id)}
-                  className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border-0 outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[#FC4C02]/10 text-[#FC4C02] font-semibold'
+                      ? 'bg-[rgb(var(--accent-rgb)/0.1)] text-[var(--accent)] font-semibold'
                       : 'text-[#525866] dark:text-slate-400 hover:bg-[#F3EFEF] dark:hover:bg-slate-800/60 hover:text-[#15181E] dark:hover:text-slate-100'
                   }`}
                 >
@@ -99,7 +112,7 @@ export function BottomNav({
                     <span>{label}</span>
                   </span>
                   {id === 'upload' && pendingCount > 0 && (
-                    <span className="tabular-nums text-xs font-bold text-[#FC4C02]">
+                    <span className="tabular-nums text-xs font-bold text-[var(--accent)]">
                       {pendingCount}
                     </span>
                   )}
@@ -119,7 +132,7 @@ export function BottomNav({
               <AppIcon name="translate" className="text-[17px] text-slate-500 dark:text-slate-400" />
               <span>{lang === 'zh' ? '语言' : 'Language'}</span>
             </span>
-            <span className="font-semibold text-[#FC4C02]">
+            <span className="font-semibold text-[var(--accent)]">
               {lang === 'zh' ? '中文 / EN' : 'EN / 中文'}
             </span>
           </button>

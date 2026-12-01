@@ -83,7 +83,7 @@ export function ActivitiesPage({
         <button
           type="button"
           onClick={() => onPickSmart(fileInputRef.current)}
-          className="min-h-[44px] px-5 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#E34402] text-white text-sm font-semibold inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           <span>{t.activities.importBtn}</span>
         </button>
@@ -124,7 +124,7 @@ export function ActivitiesPage({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.activities.searchPlaceholder}
-            className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FC4C02]/40"
+            className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-white dark:bg-[#14181F] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[rgb(var(--accent-rgb)/0.4)]"
           />
         </div>
       </div>
@@ -153,7 +153,7 @@ export function ActivitiesPage({
                       {formatRideDisplayTitle(ride, lang)}
                     </span>
                     {isSelected && (
-                      <span className="text-[11px] font-medium text-[#FC4C02] shrink-0">
+                      <span className="text-[11px] font-medium text-[var(--accent)] shrink-0">
                         {t.activities.selectedTag}
                       </span>
                     )}

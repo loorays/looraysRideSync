@@ -38,14 +38,17 @@ export default function App() {
     updateTheme,
     updateLanguage,
     toggleAutoScan,
+    updateAppName,
+    randomizeAccentColor,
+    resetAccentColor,
   } = useRideSync();
 
   const pendingCount = rides.filter((r) => isUploadPending(r.status)).length;
   const latestRide = rides[0] ?? null;
 
-  const handleQuickUpload = async (ride: RideRecord) => {
-    await selectRideForUpload(ride.id);
+  const handleQuickUpload = (ride: RideRecord) => {
     setActiveTab('upload');
+    void selectRideForUpload(ride.id);
   };
 
   const toggleLanguage = () => {
@@ -57,13 +60,26 @@ export default function App() {
       {/* Ambient layered gradient backdrop for iOS frosted-glass card refraction */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[620px] bg-[radial-gradient(ellipse_60%_50%_at_22%_58%,rgba(252,76,2,0.13),transparent_70%),radial-gradient(ellipse_55%_45%_at_82%_45%,rgba(56,189,248,0.11),transparent_70%),radial-gradient(ellipse_50%_45%_at_75%_10%,rgba(251,146,60,0.08),transparent_68%)] dark:bg-[radial-gradient(ellipse_55%_45%_at_25%_55%,rgba(252,76,2,0.10),transparent_70%),radial-gradient(ellipse_50%_40%_at_80%_48%,rgba(59,130,246,0.09),transparent_70%)]"
+        style={{
+          backgroundImage:
+            'radial-gradient(ellipse 60% 50% at 22% 58%, rgb(var(--accent-rgb) / 0.13), transparent 70%), radial-gradient(ellipse 55% 45% at 82% 45%, rgba(56, 189, 248, 0.11), transparent 70%), radial-gradient(ellipse 50% 45% at 75% 10%, rgb(var(--accent-rgb) / 0.08), transparent 68%)',
+        }}
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[620px]"
       />
 
       {/* Mobile Compact Header with Logo & clean Language Switch */}
       <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
         <div className="flex items-center gap-2.5 min-w-0">
-          <AppLogo className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgba(252,76,2,0.22)] rounded-[9px]" />
+          <AppLogo
+            className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
+            onRandomizeTheme={() => void randomizeAccentColor()}
+            onResetTheme={() => void resetAccentColor()}
+            title={
+              lang === 'zh'
+                ? '点击随机改变主题色 · 长按恢复默认'
+                : 'Click: random theme color · Hold: reset'
+            }
+          />
           <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
             {t.appName}
           </span>
@@ -85,6 +101,8 @@ export default function App() {
         pendingCount={pendingCount}
         lang={lang}
         onToggleLanguage={toggleLanguage}
+        onRandomizeTheme={() => void randomizeAccentColor()}
+        onResetTheme={() => void resetAccentColor()}
         t={t}
       />
 
@@ -126,75 +144,74 @@ export default function App() {
               {t.toast.loadingDb}
             </div>
           ) : (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16 }}
-              >
-                {activeTab === 'dashboard' && (
-                  <DashboardPage
-                    rides={rides}
-                    latestRide={latestRide}
-                    isProcessing={isProcessing}
-                    lang={lang}
-                    t={t}
-                    onImportFiles={(files) => void importLocalFiles(files)}
-                    onPickSmart={(el) => void pickFileSmart(el)}
-                    onScanFolder={() => void scanFolderNow()}
-                    onQuickUpload={(r) => void handleQuickUpload(r)}
-                    onInspectRide={setInspectingRide}
-                    onDeleteRide={(id) => {
-                      if (inspectingRide?.id === id) setInspectingRide(null);
-                      void deleteLocalIndexOnly(id);
-                    }}
-                  />
-                )}
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14 }}
+            >
+              {activeTab === 'dashboard' && (
+                <DashboardPage
+                  rides={rides}
+                  latestRide={latestRide}
+                  isProcessing={isProcessing}
+                  paused={inspectingRide !== null}
+                  lang={lang}
+                  t={t}
+                  onImportFiles={(files) => void importLocalFiles(files)}
+                  onPickSmart={(el) => void pickFileSmart(el)}
+                  onScanFolder={() => void scanFolderNow()}
+                  onQuickUpload={(r) => handleQuickUpload(r)}
+                  onInspectRide={setInspectingRide}
+                  onDeleteRide={(id) => {
+                    if (inspectingRide?.id === id) setInspectingRide(null);
+                    void deleteLocalIndexOnly(id);
+                  }}
+                />
+              )}
 
-                {activeTab === 'activities' && (
-                  <ActivitiesPage
-                    rides={rides}
-                    selectedRideId={selectedRide?.id ?? null}
-                    lang={lang}
-                    t={t}
-                    onImportFiles={(files) => void importLocalFiles(files)}
-                    onPickSmart={(el) => void pickFileSmart(el)}
-                    onInspectRide={setInspectingRide}
-                  />
-                )}
+              {activeTab === 'activities' && (
+                <ActivitiesPage
+                  rides={rides}
+                  selectedRideId={selectedRide?.id ?? null}
+                  lang={lang}
+                  t={t}
+                  onImportFiles={(files) => void importLocalFiles(files)}
+                  onPickSmart={(el) => void pickFileSmart(el)}
+                  onInspectRide={setInspectingRide}
+                />
+              )}
 
-                {activeTab === 'upload' && (
-                  <UploadPage
-                    rides={rides}
-                    selectedRide={selectedRide}
-                    lang={lang}
-                    t={t}
-                    onSelectRide={(id) => void selectRideForUpload(id)}
-                    onSetStatus={(id, status) => void setRideUploadStatus(id, status)}
-                    onLaunchStrava={launchNativeStravaWebView}
-                    onGoToActivities={() => setActiveTab('activities')}
-                  />
-                )}
+              {activeTab === 'upload' && (
+                <UploadPage
+                  rides={rides}
+                  selectedRide={selectedRide}
+                  lang={lang}
+                  t={t}
+                  onSelectRide={(id) => void selectRideForUpload(id)}
+                  onSetStatus={(id, status) => void setRideUploadStatus(id, status)}
+                  onLaunchStrava={launchNativeStravaWebView}
+                  onGoToActivities={() => setActiveTab('activities')}
+                />
+              )}
 
-                {activeTab === 'settings' && (
-                  <SettingsPage
-                    settings={settings}
-                    dbStats={dbStats}
-                    isProcessing={isProcessing}
-                    lang={lang}
-                    t={t}
-                    onChangeTheme={(theme) => void updateTheme(theme)}
-                    onChangeLanguage={(language) => void updateLanguage(language)}
-                    onAuthorizeFolder={() => void authorizeFolder()}
-                    onScanNow={() => void scanFolderNow()}
-                    onToggleAutoScan={(enabled) => void toggleAutoScan(enabled)}
-                    onClearAllIndex={() => void clearAllLocalIndex()}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
+              {activeTab === 'settings' && (
+                <SettingsPage
+                  settings={settings}
+                  dbStats={dbStats}
+                  isProcessing={isProcessing}
+                  lang={lang}
+                  t={t}
+                  onChangeTheme={(theme) => void updateTheme(theme)}
+                  onChangeLanguage={(language) => void updateLanguage(language)}
+                  onUpdateAppName={(prefix) => updateAppName(prefix)}
+                  onAuthorizeFolder={() => void authorizeFolder()}
+                  onScanNow={() => void scanFolderNow()}
+                  onToggleAutoScan={(enabled) => void toggleAutoScan(enabled)}
+                  onClearAllIndex={() => void clearAllLocalIndex()}
+                />
+              )}
+            </motion.div>
           )}
         </div>
       </main>
@@ -206,7 +223,7 @@ export default function App() {
         onClose={() => setInspectingRide(null)}
         onSelectForUpload={(r) => {
           setInspectingRide(null);
-          void handleQuickUpload(r);
+          handleQuickUpload(r);
         }}
         onDeleteIndexOnly={(id) => void deleteLocalIndexOnly(id)}
       />

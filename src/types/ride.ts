@@ -86,6 +86,8 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export interface AppSettings {
   theme: ThemeMode;
   language: 'zh' | 'en';
+  appName: string;
+  accentColor: string | null;
   authorizedFolderLabel: string | null;
   authorizedFolderUri: string | null;
   autoScanOnLaunch: boolean;

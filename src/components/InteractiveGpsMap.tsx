@@ -13,7 +13,7 @@ import {
   Route,
   Satellite,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '@/src/components/AppIcon';
 import type { GpsPoint } from '@/src/types/ride';
 import {
@@ -294,6 +294,7 @@ export function InteractiveGpsMap({
     return res;
   }, [points]);
 
+  const gridPatternId = useId();
   const hasGeoRoute = geoEntries.length >= 2;
   const isDark = useIsDarkMode();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -390,8 +391,10 @@ export function InteractiveGpsMap({
     if (!el) return;
     const update = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setSize({ width: rect.width, height: rect.height });
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w > 0 && h > 0) {
+        setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       }
     };
     update();
@@ -650,7 +653,11 @@ export function InteractiveGpsMap({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
     if (interactionMode === 'scrub') {
       dragRef.current.active = true;
       scrubToScreenPoint(e.clientX, e.clientY);
@@ -679,51 +686,30 @@ export function InteractiveGpsMap({
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current.active = false;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore pointer capture release errors
+    }
   };
 
-  if (!hasGeoRoute) {
-    return (
-      <div
-        className={`${heightClass} w-full ${
-          variant === 'showcase'
-            ? 'border-t border-slate-100 dark:border-slate-800/80'
-            : 'rounded-2xl border border-slate-200 dark:border-slate-800'
-        } bg-slate-100/70 dark:bg-slate-900/60 flex flex-col items-center justify-center px-4 text-center gap-1.5`}
-      >
-        <AppIcon name="map" className="text-[24px] text-slate-400 dark:text-slate-500" />
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-          {emptyLabel}
-        </p>
-      </div>
-    );
-  }
+  const pathData = useMemo(
+    () =>
+      projectedPoints
+        .map((c, idx) => `${idx === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+        .join(' '),
+    [projectedPoints]
+  );
 
-  // Find closest geo entry matching activeOrigIndex
-  let activeGeoIdx = 0;
-  let minIdxDiff = Infinity;
-  for (let i = 0; i < geoEntries.length; i++) {
-    const d = Math.abs(geoEntries[i].origIndex - activeOrigIndex);
-    if (d < minIdxDiff) {
-      minIdxDiff = d;
-      activeGeoIdx = i;
-    }
-  }
+  // Build bucketed speed heatmap SVG segments (memoized so scrubbing stays 60fps)
+  const heatmapSegments = useMemo(() => {
+    const segments: { d: string; color: string }[] = [];
+    if (!speedHeatmap || projectedPoints.length < 2) return segments;
 
-  const activeGeo = geoEntries[activeGeoIdx].point;
-  const activeProj = projectedPoints[activeGeoIdx];
-  const firstTs = geoEntries[0].point.timestamp;
-  const elapsedSec =
-    firstTs && activeGeo.timestamp ? Math.max(0, (activeGeo.timestamp - firstTs) / 1000) : null;
-
-  const pathData = projectedPoints
-    .map((c, idx) => `${idx === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-    .join(' ');
-
-  // Build bucketed speed heatmap SVG segments (grouped consecutive same-bucket segments for 60fps performance)
-  const heatmapSegments: { d: string; color: string }[] = [];
-  if (speedHeatmap && projectedPoints.length >= 2) {
     const total = projectedPoints.length;
     const step = total > 900 ? Math.ceil(total / 900) : 1;
     let currentBucket = -1;
@@ -731,7 +717,7 @@ export function InteractiveGpsMap({
 
     const flushSegment = () => {
       if (currentBucket >= 0 && currentPathParts.length > 1) {
-        heatmapSegments.push({
+        segments.push({
           d: currentPathParts.join(' '),
           color: HEATMAP_PALETTE[currentBucket],
         });
@@ -778,7 +764,42 @@ export function InteractiveGpsMap({
       }
     }
     flushSegment();
+    return segments;
+  }, [projectedPoints, speedHeatmap]);
+
+  if (!hasGeoRoute) {
+    return (
+      <div
+        className={`${heightClass} w-full ${
+          variant === 'showcase'
+            ? 'border-t border-slate-100 dark:border-slate-800/80'
+            : 'rounded-2xl border border-slate-200 dark:border-slate-800'
+        } bg-slate-100/70 dark:bg-slate-900/60 flex flex-col items-center justify-center px-4 text-center gap-1.5`}
+      >
+        <AppIcon name="map" className="text-[24px] text-slate-400 dark:text-slate-500" />
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          {emptyLabel}
+        </p>
+      </div>
+    );
   }
+
+  // Find closest geo entry matching activeOrigIndex
+  let activeGeoIdx = 0;
+  let minIdxDiff = Infinity;
+  for (let i = 0; i < geoEntries.length; i++) {
+    const d = Math.abs(geoEntries[i].origIndex - activeOrigIndex);
+    if (d < minIdxDiff) {
+      minIdxDiff = d;
+      activeGeoIdx = i;
+    }
+  }
+
+  const activeGeo = geoEntries[activeGeoIdx].point;
+  const activeProj = projectedPoints[activeGeoIdx];
+  const firstTs = geoEntries[0].point.timestamp;
+  const elapsedSec =
+    firstTs && activeGeo.timestamp ? Math.max(0, (activeGeo.timestamp - firstTs) / 1000) : null;
 
   const activeCursorColor = speedHeatmap
     ? HEATMAP_PALETTE[
@@ -788,7 +809,7 @@ export function InteractiveGpsMap({
           speedHeatmap.maxMps
         )
       ]
-    : '#FC4C02';
+    : 'var(--accent)';
 
   const startProj = projectedPoints[0];
   const endProj = projectedPoints[projectedPoints.length - 1];
@@ -839,7 +860,7 @@ export function InteractiveGpsMap({
           className="absolute inset-0 pointer-events-none opacity-45 dark:opacity-25"
         >
           <defs>
-            <pattern id="map-grid-pattern" width="32" height="32" patternUnits="userSpaceOnUse">
+            <pattern id={gridPatternId} width="32" height="32" patternUnits="userSpaceOnUse">
               <path
                 d="M 32 0 L 0 0 0 32"
                 fill="none"
@@ -848,7 +869,7 @@ export function InteractiveGpsMap({
               />
             </pattern>
           </defs>
-          <rect width="100%" height="100%" fill="url(#map-grid-pattern)" />
+          <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
         </svg>
 
         {/* Map Tiles Layer */}
@@ -941,7 +962,7 @@ export function InteractiveGpsMap({
             <path
               d={pathData}
               fill="none"
-              stroke="#FC4C02"
+              stroke="var(--accent)"
               strokeWidth="3.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -959,7 +980,7 @@ export function InteractiveGpsMap({
             cx={endProj.x}
             cy={endProj.y}
             r="4.5"
-            className="fill-slate-900 dark:fill-white stroke-[#FC4C02]"
+            className="fill-slate-900 dark:fill-white stroke-[var(--accent)]"
             strokeWidth="2"
           />
 
@@ -1004,7 +1025,7 @@ export function InteractiveGpsMap({
                 >
                   <Layers className="w-[17px] h-[17px]" strokeWidth={2} />
                   {hidePlaces && (
-                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#FC4C02]" />
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
                   )}
                 </button>
               ) : (
@@ -1024,7 +1045,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
                       layerMode === 'terrain'
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1045,7 +1066,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
                       layerMode === 'standard'
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1066,7 +1087,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
                       layerMode === 'satellite'
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1110,7 +1131,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
                       hidePlaces
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1148,7 +1169,7 @@ export function InteractiveGpsMap({
                 }
                 className={`w-10 h-10 rounded-2xl backdrop-blur-md border border-black/[0.05] dark:border-slate-700/80 shadow-[0_4px_14px_rgba(15,23,42,0.1)] flex items-center justify-center transition-colors cursor-pointer ${
                   interactionMode === 'pan'
-                    ? 'bg-[#FC4C02] text-white'
+                    ? 'bg-[var(--accent)] text-white'
                     : 'bg-white/95 dark:bg-[#14181F]/92 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
                 }`}
               >
@@ -1226,7 +1247,7 @@ export function InteractiveGpsMap({
                 onClick={() => setInteractionMode('scrub')}
                 className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                   interactionMode === 'scrub'
-                    ? 'bg-[#FC4C02] text-white shadow-xs'
+                    ? 'bg-[var(--accent)] text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
@@ -1240,7 +1261,7 @@ export function InteractiveGpsMap({
                 onClick={() => setInteractionMode('pan')}
                 className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                   interactionMode === 'pan'
-                    ? 'bg-[#FC4C02] text-white shadow-xs'
+                    ? 'bg-[var(--accent)] text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
@@ -1312,7 +1333,7 @@ export function InteractiveGpsMap({
                 >
                   <Layers className="w-[16px] h-[16px]" strokeWidth={2} />
                   {hidePlaces && (
-                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#FC4C02]" />
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
                   )}
                 </button>
               ) : (
@@ -1332,7 +1353,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                       layerMode === 'terrain'
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1353,7 +1374,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                       layerMode === 'standard'
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1374,7 +1395,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                       layerMode === 'satellite'
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1418,7 +1439,7 @@ export function InteractiveGpsMap({
                     }}
                     className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                       hidePlaces
-                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1443,7 +1464,7 @@ export function InteractiveGpsMap({
               type="button"
               onClick={handleTogglePlay}
               aria-label={isPlaying ? (lang === 'zh' ? '暂停回放' : 'Pause') : (lang === 'zh' ? '回放轨迹' : 'Play route')}
-              className="w-9 h-9 rounded-full bg-[#FC4C02] hover:bg-[#E34402] text-white shadow-[0_4px_12px_rgba(252,76,2,0.3)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.3)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4 fill-current" />
@@ -1455,13 +1476,13 @@ export function InteractiveGpsMap({
             <div className="relative flex-1 h-7 flex items-center">
               <div className="w-full h-2 rounded-full bg-slate-200/85 overflow-hidden">
                 <div
-                  className="h-full bg-[#FC4C02] rounded-full"
+                  className="h-full bg-[var(--accent)] rounded-full"
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-[2.5px] border-[#FC4C02] shadow-sm"
+                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-[2.5px] border-[var(--accent)] shadow-sm"
                 style={{ left: `${progressPct}%` }}
               />
               <input
@@ -1481,7 +1502,7 @@ export function InteractiveGpsMap({
               />
             </div>
 
-            <span className="text-sm font-bold text-[#FC4C02] tabular-nums w-11 text-right shrink-0">
+            <span className="text-sm font-bold text-[var(--accent)] tabular-nums w-11 text-right shrink-0">
               {progressPct}%
             </span>
           </div>
@@ -1777,7 +1798,7 @@ export function InteractiveGpsMap({
               if (target) setActiveOrigIndex(target.origIndex);
             }}
             aria-label={lang === 'zh' ? '拖动查看轨迹详情' : 'Scrub route telemetry'}
-            className="w-full accent-[#FC4C02] cursor-pointer h-1.5 bg-slate-200 dark:bg-slate-800 rounded-lg"
+            className="w-full accent-[var(--accent)] cursor-pointer h-1.5 bg-slate-200 dark:bg-slate-800 rounded-lg"
           />
 
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-x-2 gap-y-3 pt-0.5 text-center">

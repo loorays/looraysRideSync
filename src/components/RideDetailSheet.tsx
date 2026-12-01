@@ -155,7 +155,7 @@ export function RideDetailSheet({
                 </h3>
               </div>
               {p?.sport && (
-                <span className="px-3 py-1 rounded-full bg-[#FFF7F3] border border-[#FC4C02]/40 text-[11px] font-semibold text-[#FC4C02] shrink-0">
+                <span className="px-3 py-1 rounded-full bg-[var(--accent-tint)] border border-[rgb(var(--accent-rgb)/0.4)] text-[11px] font-semibold text-[var(--accent)] shrink-0">
                   {p.sport}
                 </span>
               )}
@@ -311,7 +311,7 @@ export function RideDetailSheet({
             <button
               type="button"
               onClick={() => onSelectForUpload(ride)}
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#FC4C02] hover:bg-[#E34402] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(252,76,2,0.22)] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-[0_4px_14px_rgb(var(--accent-rgb)/0.22)] transition-colors cursor-pointer whitespace-nowrap"
             >
               <AppIcon name="cloud_upload" filled className="text-[19px]" />
               <span>{t.detail.setUpload}</span>

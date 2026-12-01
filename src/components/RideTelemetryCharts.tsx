@@ -29,7 +29,7 @@ const SERIES_CONFIGS: SeriesConfig[] = [
     titleZh: '速度',
     titleEn: 'Speed',
     unit: 'km/h',
-    color: '#FC4C02',
+    color: 'var(--accent)',
     decimals: 1,
     summaryMode: 'avgMax',
     extract: (p) => (p.speed !== null && p.speed >= 0 ? p.speed * 3.6 : null),
@@ -232,7 +232,7 @@ export function RideTelemetryCharts({
 
   const pointGrades = useMemo(() => computePointGrades(points), [points]);
 
-  const seriesModels = useMemo(() => {
+  const baseSeriesModels = useMemo(() => {
     const w = 360;
     const h = 76;
     const padY = 8;
@@ -247,9 +247,16 @@ export function RideTelemetryCharts({
         return { cfg, hasData: false as const };
       }
 
-      const minVal = Math.min(...valid);
-      const maxVal = Math.max(...valid);
-      const avgVal = valid.reduce((a, b) => a + b, 0) / valid.length;
+      let minVal = valid[0];
+      let maxVal = valid[0];
+      let sumVal = 0;
+      for (let i = 0; i < valid.length; i++) {
+        const v = valid[i];
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+        sumVal += v;
+      }
+      const avgVal = sumVal / valid.length;
       const span = Math.max(maxVal - minVal, cfg.id === 'altitude' ? 5 : 2);
 
       const coords: { x: number; y: number; value: number; origIndex: number }[] = [];
@@ -268,24 +275,6 @@ export function RideTelemetryCharts({
       const linePath = buildSmoothPath(coords);
       const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
 
-      // Locate nearest sampled point to currentIndex
-      let activeSampleIdx = 0;
-      let minDiff = Infinity;
-      for (let i = 0; i < coords.length; i++) {
-        const diff = Math.abs(coords[i].origIndex - currentIndex);
-        if (diff < minDiff) {
-          minDiff = diff;
-          activeSampleIdx = i;
-        }
-      }
-
-      const activeCoord = coords[activeSampleIdx];
-      const clampedIdx = Math.min(currentIndex, points.length - 1);
-      const exactPoint = points[clampedIdx];
-      const exactVal = exactPoint
-        ? cfg.extract(exactPoint, clampedIdx, pointGrades)
-        : null;
-
       return {
         cfg,
         hasData: true as const,
@@ -294,13 +283,42 @@ export function RideTelemetryCharts({
         minVal,
         maxVal,
         avgVal,
+        coords,
         linePath,
         areaPath,
+      };
+    });
+  }, [pointGrades, sampled]);
+
+  const seriesModels = useMemo(() => {
+    const clampedIdx = Math.max(0, Math.min(currentIndex, points.length - 1));
+    const exactPoint = points[clampedIdx];
+
+    return baseSeriesModels.map((model) => {
+      if (!model.hasData) return model;
+
+      let activeSampleIdx = 0;
+      let minDiff = Infinity;
+      for (let i = 0; i < model.coords.length; i++) {
+        const diff = Math.abs(model.coords[i].origIndex - currentIndex);
+        if (diff < minDiff) {
+          minDiff = diff;
+          activeSampleIdx = i;
+        }
+      }
+
+      const activeCoord = model.coords[activeSampleIdx];
+      const exactVal = exactPoint
+        ? model.cfg.extract(exactPoint, clampedIdx, pointGrades)
+        : null;
+
+      return {
+        ...model,
         activeCoord,
         displayVal: exactVal ?? activeCoord?.value ?? null,
       };
     });
-  }, [currentIndex, pointGrades, points, sampled]);
+  }, [baseSeriesModels, currentIndex, pointGrades, points]);
 
   if (points.length < 2) {
     return null;
@@ -310,6 +328,16 @@ export function RideTelemetryCharts({
     if (points.length < 2 || rect.width <= 0) return;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     setActiveIndex(Math.round(ratio * (points.length - 1)));
+  };
+
+  const releaseCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore pointer capture release errors
+    }
   };
 
   return (
@@ -373,7 +401,11 @@ export function RideTelemetryCharts({
             <div
               className="relative h-[76px] w-full cursor-ew-resize select-none touch-none"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore capture errors
+                }
                 handleScrub(e.clientX, e.currentTarget.getBoundingClientRect());
               }}
               onPointerMove={(e) => {
@@ -381,6 +413,8 @@ export function RideTelemetryCharts({
                 if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
                 handleScrub(e.clientX, e.currentTarget.getBoundingClientRect());
               }}
+              onPointerUp={releaseCapture}
+              onPointerCancel={releaseCapture}
             >
               <svg
                 viewBox={`0 0 ${model.w} ${model.h}`}
@@ -389,8 +423,8 @@ export function RideTelemetryCharts({
               >
                 <defs>
                   <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={cfg.color} stopOpacity="0.28" />
-                    <stop offset="100%" stopColor={cfg.color} stopOpacity="0.01" />
+                    <stop offset="0%" style={{ stopColor: cfg.color, stopOpacity: 0.28 }} />
+                    <stop offset="100%" style={{ stopColor: cfg.color, stopOpacity: 0.01 }} />
                   </linearGradient>
                 </defs>
 

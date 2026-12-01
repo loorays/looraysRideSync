@@ -29,6 +29,7 @@ export interface RideSyncNativePlugin {
     fileUri: string;
     fileName: string;
     mimeType: string;
+    base64Data?: string;
   }): Promise<StravaWebUploadResult>;
 }
 
@@ -48,4 +49,14 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
     bytes[i] = binaryString.charCodeAt(i);
   }
   return bytes.buffer;
+}
+
+export function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(chunks.join(''));
 }

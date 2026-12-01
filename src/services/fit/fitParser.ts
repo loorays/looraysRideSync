@@ -37,6 +37,7 @@ function readScalarValue(
   baseType: number,
   le: boolean
 ): number | null {
+  if (offset < 0 || size <= 0 || offset + size > view.byteLength) return null;
   const typeId = baseType & 0x1f;
   switch (typeId) {
     case 0x00:
@@ -194,6 +195,7 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
     let lastTimestamp = 0;
 
     while (cursor < dataEnd) {
+      const prevCursor = cursor;
       const recordHeader = view.getUint8(cursor);
       cursor += 1;
 
@@ -224,8 +226,12 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
           cursor += 5;
 
           const fields: FieldDef[] = [];
+          let truncatedDef = false;
           for (let i = 0; i < numFields; i++) {
-            if (cursor + 3 > dataEnd) break;
+            if (cursor + 3 > dataEnd) {
+              truncatedDef = true;
+              break;
+            }
             fields.push({
               num: view.getUint8(cursor),
               size: view.getUint8(cursor + 1),
@@ -233,16 +239,22 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
             });
             cursor += 3;
           }
+          if (truncatedDef) break;
 
           let devFieldsSize = 0;
-          if (hasDevData && cursor < dataEnd) {
+          if (hasDevData) {
+            if (cursor >= dataEnd) break;
             const numDevFields = view.getUint8(cursor);
             cursor += 1;
             for (let i = 0; i < numDevFields; i++) {
-              if (cursor + 3 > dataEnd) break;
+              if (cursor + 3 > dataEnd) {
+                truncatedDef = true;
+                break;
+              }
               devFieldsSize += view.getUint8(cursor + 1);
               cursor += 3;
             }
+            if (truncatedDef) break;
           }
 
           localDefs.set(localMsgType, {
@@ -264,9 +276,13 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
           consumeMessage(def.globalMsgNum, result.fields);
         }
       }
+
+      if (cursor <= prevCursor) break;
     }
 
-    fileOffset = dataEnd + 2;
+    const nextFileOffset = dataEnd + 2;
+    if (nextFileOffset <= fileOffset) break;
+    fileOffset = nextFileOffset;
   }
 
   function decodeDataMessage(
@@ -501,12 +517,28 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
   const derivedDuration =
     validTs.length > 1 ? Math.round((validTs[validTs.length - 1] - validTs[0]) / 1000) : null;
 
-  const avgOf = (arr: number[]): number | null =>
-    arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
-  const maxOf = (arr: number[]): number | null =>
-    arr.length > 0 ? Math.max(...arr) : null;
-  const minOf = (arr: number[]): number | null =>
-    arr.length > 0 ? Math.min(...arr) : null;
+  const avgOf = (arr: number[]): number | null => {
+    if (arr.length === 0) return null;
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) sum += arr[i];
+    return sum / arr.length;
+  };
+  const maxOf = (arr: number[]): number | null => {
+    if (arr.length === 0) return null;
+    let max = arr[0];
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i] > max) max = arr[i];
+    }
+    return max;
+  };
+  const minOf = (arr: number[]): number | null => {
+    if (arr.length === 0) return null;
+    let min = arr[0];
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i] < min) min = arr[i];
+    }
+    return min;
+  };
 
   // Keep up to 1,000 points for smooth interactive map scrubbing
   const gpsOnly = records.filter((r) => !Number.isNaN(r.lat) && !Number.isNaN(r.lng));
