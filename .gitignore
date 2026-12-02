@@ -1,8 +1,29 @@
+# Dependencies, build output and caches
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
+.vite/
+*.tsbuildinfo
 *.log
+
+# Developer machines and IDE settings
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+/android/local.properties
+
+# Environment variables and Android signing credentials
 .env*
 !.env.example
+*.jks
+*.keystore
+keystore.properties
+key.properties
+
+# Packaged Android builds (including copies in the repository root)
+*.apk
+*.aab
+
+# Additional Android and Capacitor generated files are covered by android/.gitignore.
