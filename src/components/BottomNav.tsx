@@ -27,6 +27,7 @@ export function BottomNav({
   const navItems: { id: AppTab; label: string; icon: string }[] = [
     { id: 'dashboard', label: t.nav.dashboard, icon: 'home' },
     { id: 'activities', label: t.nav.activities, icon: 'directions_bike' },
+    { id: 'bike', label: t.nav.bike, icon: 'pedal_bike' },
     { id: 'upload', label: t.nav.upload, icon: 'cloud_upload' },
     { id: 'settings', label: t.nav.settings, icon: 'settings' },
   ];
@@ -38,7 +39,7 @@ export function BottomNav({
         aria-label="Main Navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#11151B]/95 backdrop-blur-md border-t border-black/[0.05] dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(15,23,42,0.03)] pb-safe"
       >
-        <div className="grid grid-cols-4 h-14 max-w-xl mx-auto">
+        <div className="grid grid-cols-5 h-14 max-w-xl mx-auto">
           {navItems.map(({ id, label, icon }) => {
             const active = activeTab === id;
             return (

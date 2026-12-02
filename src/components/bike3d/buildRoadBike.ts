@@ -1,10 +1,20 @@
 import * as THREE from 'three';
+import type { CustomBike3DSpec } from '@/src/types/ride';
+
+export interface RoadBikeCustomConfig {
+  spec: CustomBike3DSpec;
+  flipped?: boolean;
+  logoUrl?: string | null;
+  modelText?: string | null;
+}
 
 export interface RoadBikeRig {
   root: THREE.Group;
   frontWheel: THREE.Group;
   rearWheel: THREE.Group;
   crankset: THREE.Group;
+  spinDir?: 1 | -1;
+  mixer?: THREE.AnimationMixer;
   dispose: () => void;
 }
 
@@ -28,7 +38,10 @@ function createDecalTexture(
   return tex;
 }
 
-function createXdsDownTubeTexture(isDisposed: () => boolean): THREE.CanvasTexture {
+function createDownTubeImageTexture(
+  src: string,
+  isDisposed: () => boolean
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 256;
@@ -45,12 +58,12 @@ function createXdsDownTubeTexture(isDisposed: () => boolean): THREE.CanvasTextur
   img.onload = () => {
     if (isDisposed() || !ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    // Preserve exact aspect ratio of the uploaded XDS logo image (399x68)
     const maxW = 944;
     const maxH = 196;
-    const imgAspect = img.naturalWidth > 0 && img.naturalHeight > 0
-      ? img.naturalWidth / img.naturalHeight
-      : 399 / 68;
+    const imgAspect =
+      img.naturalWidth > 0 && img.naturalHeight > 0
+        ? img.naturalWidth / img.naturalHeight
+        : 399 / 68;
     let drawW = maxW;
     let drawH = drawW / imgAspect;
     if (drawH > maxH) {
@@ -62,19 +75,39 @@ function createXdsDownTubeTexture(isDisposed: () => boolean): THREE.CanvasTextur
     ctx.drawImage(img, dx, dy, drawW, drawH);
     tex.needsUpdate = true;
   };
-  img.src = '/assets/aistudio/image_59bba9c5.png';
+  img.src = src;
 
   return tex;
 }
 
-function createAd300TextTexture(): THREE.CanvasTexture {
+function createModelWordmarkTexture(
+  text: string,
+  color: string,
+  fontSpec: string
+): THREE.CanvasTexture {
   return createDecalTexture(512, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#5c616a';
-    ctx.font = '800 58px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = color;
+    ctx.font = fontSpec;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('AD300', w / 2, h / 2);
+    ctx.fillText(text, w / 2, h / 2);
   });
+}
+
+function analyzeHexTone(hex: string): { isDark: boolean; isMetallicSilver: boolean } {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return { isDark: false, isMetallicSilver: false };
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const lum = r * 0.299 + g * 0.587 + b * 0.114;
+  const maxC = Math.max(r, g, b);
+  const minC = Math.min(r, g, b);
+  const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+  return {
+    isDark: lum < 132,
+    isMetallicSilver: sat < 0.16 && lum >= 95 && lum <= 205,
+  };
 }
 
 function createBrantaTextTexture(color = '#71757d'): THREE.CanvasTexture {
@@ -260,25 +293,39 @@ function createChainringMesh(
 
 function createAeroWheel(
   tireMat: THREE.Material,
+  tireWallMat: THREE.Material | null,
   rimMat: THREE.Material,
   metalBlackMat: THREE.Material,
   rotorMat: THREE.Material,
   cassetteSilverMat: THREE.Material,
   brantaDecalMat: THREE.Material,
-  includeCassette: boolean
+  includeCassette: boolean,
+  rimSectionDepth = 0.039
 ): THREE.Group {
   const wheel = new THREE.Group();
   const outerRadius = 0.34;
   const tireTubeRadius = 0.0165;
   const rimOuter = outerRadius - tireTubeRadius * 0.72;
-  const rimInner = rimOuter - 0.039; // ~38mm semi-deep aero alloy/carbon rim matching photo
+  const rimInner = rimOuter - rimSectionDepth;
 
-  // 1. Slick road tire
+  // 1. Slick road tire (+ optional tan/gumwall sidewall strip)
   const tireGeo = new THREE.TorusGeometry(outerRadius - tireTubeRadius, tireTubeRadius, 22, 80);
   const tireMesh = new THREE.Mesh(tireGeo, tireMat);
   tireMesh.castShadow = true;
   tireMesh.receiveShadow = true;
   wheel.add(tireMesh);
+
+  if (tireWallMat) {
+    const wallGeo = new THREE.TorusGeometry(
+      outerRadius - tireTubeRadius - 0.0042,
+      tireTubeRadius * 0.82,
+      16,
+      72
+    );
+    wallGeo.scale(1, 1, 0.96);
+    const wallMesh = new THREE.Mesh(wallGeo, tireWallMat);
+    wheel.add(wallMesh);
+  }
 
   // 2. Semi-deep satin black aero rim via LatheGeometry
   const rimProfile = [
@@ -393,29 +440,90 @@ function createAeroWheel(
   return wheel;
 }
 
-export function buildRoadBike(): RoadBikeRig {
+export function buildRoadBike(customConfig?: RoadBikeCustomConfig): RoadBikeRig {
   const root = new THREE.Group();
+  const bikeBody = new THREE.Group();
+  if (customConfig?.flipped) {
+    bikeBody.rotation.y = Math.PI;
+  }
+  root.add(bikeBody);
+
   const textures: THREE.Texture[] = [];
   let disposed = false;
 
-  const xdsTex = createXdsDownTubeTexture(() => disposed);
-  const ad300Tex = createAd300TextTexture();
+  const spec = customConfig?.spec ?? null;
+  const frameHex = spec?.frameColor ?? '#f7f8fa';
+  const forkHex = spec?.forkColor ?? frameHex;
+  const frameTone = analyzeHexTone(frameHex);
+  const forkTone = analyzeHexTone(forkHex);
+  const modelLabel = customConfig?.modelText?.trim() || 'AD300';
+
+  const downTubeTex = customConfig
+    ? customConfig.logoUrl
+      ? createDownTubeImageTexture(customConfig.logoUrl, () => disposed)
+      : createModelWordmarkTexture(
+          modelLabel.toUpperCase(),
+          frameTone.isDark ? '#eef2f7' : '#262b35',
+          'italic 900 84px Verdana, "Plus Jakarta Sans", sans-serif'
+        )
+    : createDownTubeImageTexture('/assets/aistudio/image_59bba9c5.png', () => disposed);
+
+  const chainstayTextTex = createModelWordmarkTexture(
+    modelLabel,
+    customConfig ? (frameTone.isDark ? '#d8dee9' : '#4b5563') : '#5c616a',
+    '800 58px "Plus Jakarta Sans", sans-serif'
+  );
   const brantaSubtleTex = createBrantaTextTexture('#5e636b');
   const brantaSilverTex = createBrantaTextTexture('#d8dce2');
   const pinstripeTex = createPinstripeTexture(5);
   const rotorTex = createDiscRotorTexture();
-  textures.push(xdsTex, ad300Tex, brantaSubtleTex, brantaSilverTex, pinstripeTex, rotorTex);
+  textures.push(downTubeTex, chainstayTextTex, brantaSubtleTex, brantaSilverTex, pinstripeTex, rotorTex);
 
-  // --- PBR Materials matched precisely to XDS AD300 photo ---
-  const whiteFrameMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf7f8fa,
-    roughness: 0.14,
-    metalness: 0.04,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    reflectivity: 0.92,
-    ior: 1.52,
-  });
+  // --- PBR Materials (Default AD300 or Extracted Custom Bike Finish) ---
+  const whiteFrameMat = spec
+    ? new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(frameHex),
+        roughness: frameTone.isMetallicSilver
+          ? spec.glossFinish
+            ? 0.22
+            : 0.36
+          : spec.glossFinish
+          ? 0.14
+          : 0.46,
+        metalness: frameTone.isMetallicSilver ? 0.72 : 0.06,
+        clearcoat: spec.glossFinish ? 1.0 : 0.16,
+        clearcoatRoughness: spec.glossFinish ? 0.06 : 0.42,
+        reflectivity: spec.glossFinish ? 0.92 : 0.45,
+        ior: 1.52,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: 0xf7f8fa,
+        roughness: 0.14,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        reflectivity: 0.92,
+        ior: 1.52,
+      });
+
+  const forkFrameMat =
+    spec && forkHex.toLowerCase() !== frameHex.toLowerCase()
+      ? new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(forkHex),
+          roughness: forkTone.isMetallicSilver
+            ? spec.glossFinish
+              ? 0.22
+              : 0.36
+            : spec.glossFinish
+            ? 0.14
+            : 0.46,
+          metalness: forkTone.isMetallicSilver ? 0.72 : 0.06,
+          clearcoat: spec.glossFinish ? 1.0 : 0.16,
+          clearcoatRoughness: spec.glossFinish ? 0.06 : 0.42,
+          reflectivity: spec.glossFinish ? 0.92 : 0.45,
+          ior: 1.52,
+        })
+      : whiteFrameMat;
 
   const tireMat = new THREE.MeshStandardMaterial({
     color: 0x13151a,
@@ -423,11 +531,20 @@ export function buildRoadBike(): RoadBikeRig {
     metalness: 0.02,
   });
 
+  const tireWallMat = spec?.tireWallColor
+    ? new THREE.MeshStandardMaterial({
+        color: new THREE.Color(spec.tireWallColor),
+        roughness: 0.76,
+        metalness: 0.02,
+      })
+    : null;
+
+  const rimTone = spec ? analyzeHexTone(spec.rimColor) : { isDark: true, isMetallicSilver: false };
   const rimMat = new THREE.MeshPhysicalMaterial({
-    color: 0x181b22,
-    roughness: 0.34,
-    metalness: 0.14,
-    clearcoat: 0.45,
+    color: new THREE.Color(spec?.rimColor ?? '#181b22'),
+    roughness: rimTone.isMetallicSilver ? 0.22 : 0.34,
+    metalness: rimTone.isMetallicSilver ? 0.86 : 0.14,
+    clearcoat: rimTone.isMetallicSilver ? 0.25 : 0.45,
     clearcoatRoughness: 0.25,
   });
 
@@ -436,6 +553,22 @@ export function buildRoadBike(): RoadBikeRig {
     roughness: 0.62,
     metalness: 0.1,
   });
+
+  const saddleMat = spec
+    ? new THREE.MeshStandardMaterial({
+        color: new THREE.Color(spec.saddleColor),
+        roughness: 0.56,
+        metalness: 0.08,
+      })
+    : matteBlackMat;
+
+  const barTapeMat = spec
+    ? new THREE.MeshStandardMaterial({
+        color: new THREE.Color(spec.barTapeColor),
+        roughness: 0.68,
+        metalness: 0.05,
+      })
+    : matteBlackMat;
 
   const anodizedBlackMat = new THREE.MeshPhysicalMaterial({
     color: 0x1d2129,
@@ -451,6 +584,8 @@ export function buildRoadBike(): RoadBikeRig {
     metalness: 0.92,
     anisotropy: 0.75,
   });
+
+  const crankMat = spec?.silverDrivetrain ? silverMetalMat : anodizedBlackMat;
 
   const rotorMat = new THREE.MeshPhysicalMaterial({
     map: rotorTex,
@@ -473,13 +608,17 @@ export function buildRoadBike(): RoadBikeRig {
       polygonOffsetUnits: -2,
     });
 
-  const xdsDecalMat = makeDecalMat(xdsTex);
-  const ad300DecalMat = makeDecalMat(ad300Tex);
+  const xdsDecalMat = makeDecalMat(downTubeTex);
+  const ad300DecalMat = makeDecalMat(chainstayTextTex);
   const brantaSubtleMat = makeDecalMat(brantaSubtleTex);
   const brantaSilverMat = makeDecalMat(brantaSilverTex);
   const pinstripeMat = makeDecalMat(pinstripeTex);
 
-  // --- Exact XDS AD300 Frame Coordinates (meters, front = +X, rear = -X, drive = +Z) ---
+  // --- Exact Road Bike Frame Coordinates (meters, front = +X, rear = -X, drive = +Z) ---
+  const tScale = spec?.tubeScale ?? 1.0;
+  const rimDepthMeters =
+    spec?.rimDepth === 'deep' ? 0.056 : spec?.rimDepth === 'shallow' ? 0.025 : 0.039;
+
   const axleY = 0.34;
   const rearAxle = new THREE.Vector3(-0.49, axleY, 0);
   const frontAxle = new THREE.Vector3(0.505, axleY, 0);
@@ -493,29 +632,33 @@ export function buildRoadBike(): RoadBikeRig {
   // --- 1. Wheels ---
   const rearWheel = createAeroWheel(
     tireMat,
+    tireWallMat,
     rimMat,
     anodizedBlackMat,
     rotorMat,
     silverMetalMat,
     brantaSubtleMat,
-    true
+    true,
+    rimDepthMeters
   );
   rearWheel.position.copy(rearAxle);
-  root.add(rearWheel);
+  bikeBody.add(rearWheel);
 
   const frontWheel = createAeroWheel(
     tireMat,
+    tireWallMat,
     rimMat,
     anodizedBlackMat,
     rotorMat,
     silverMetalMat,
     brantaSubtleMat,
-    false
+    false,
+    rimDepthMeters
   );
   frontWheel.position.copy(frontAxle);
-  root.add(frontWheel);
+  bikeBody.add(frontWheel);
 
-  // --- 2. White Aero Alloy/Carbon Frame ---
+  // --- 2. Aero Alloy/Carbon Frame ---
   const frameGroup = new THREE.Group();
 
   // Bottom bracket shell
@@ -527,13 +670,15 @@ export function buildRoadBike(): RoadBikeRig {
   frameGroup.add(bbShell);
 
   // Flat-sided aero seat tube
-  frameGroup.add(createAeroTubeBetween(bb, seatCluster, 0.046, 0.028, whiteFrameMat, 0.005));
+  frameGroup.add(
+    createAeroTubeBetween(bb, seatCluster, 0.046 * tScale, 0.028 * tScale, whiteFrameMat, 0.005)
+  );
 
   // Seat-tube upper silver pinstripes (between dropped seatstays and seat collar)
   const seatPinCenter = new THREE.Vector3().lerpVectors(seatStayJoin, seatCluster, 0.56);
   const seatAngle = Math.atan2(seatCluster.y - bb.y, seatCluster.x - bb.x) - Math.PI / 2;
-  for (const zSide of [-0.0155, 0.0155]) {
-    const pin = new THREE.Mesh(new THREE.PlaneGeometry(0.042, 0.056), pinstripeMat);
+  for (const zSide of [-0.0155 * tScale, 0.0155 * tScale]) {
+    const pin = new THREE.Mesh(new THREE.PlaneGeometry(0.042 * tScale, 0.056), pinstripeMat);
     pin.position.set(seatPinCenter.x, seatPinCenter.y, zSide);
     pin.rotation.z = seatAngle;
     pin.renderOrder = 2;
@@ -541,12 +686,16 @@ export function buildRoadBike(): RoadBikeRig {
     frameGroup.add(pin);
   }
 
-  // Broad flat-sided aero down tube (with bold XDS metallic logos on both flanks)
-  frameGroup.add(createAeroTubeBetween(bb, headBottom, 0.064, 0.036, whiteFrameMat, 0.007));
+  // Broad flat-sided aero down tube (with bold logo decal on both flanks)
+  const dtWidthZ = 0.036 * tScale;
+  frameGroup.add(
+    createAeroTubeBetween(bb, headBottom, 0.064 * tScale, dtWidthZ, whiteFrameMat, 0.007)
+  );
 
   const dtMid = new THREE.Vector3().lerpVectors(bb, headBottom, 0.52);
   const dtAngle = Math.atan2(headBottom.y - bb.y, headBottom.x - bb.x);
-  for (const zSide of [-0.0188, 0.0188]) {
+  const dtLogoZ = dtWidthZ / 2 + 0.0008;
+  for (const zSide of [-dtLogoZ, dtLogoZ]) {
     const logo = new THREE.Mesh(new THREE.PlaneGeometry(0.285, 0.07125), xdsDecalMat);
     logo.position.set(dtMid.x, dtMid.y, zSide);
     logo.rotation.z = dtAngle;
@@ -558,7 +707,7 @@ export function buildRoadBike(): RoadBikeRig {
     frameGroup.add(logo);
   }
 
-  // Two subtle silver bottle cage mounting bolts on down tube & seat tube (no cage, matching photo)
+  // Two subtle silver bottle cage mounting bolts on down tube & seat tube
   for (const t of [0.38, 0.52]) {
     const pt = new THREE.Vector3().lerpVectors(bb, headBottom, t);
     const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.006, 8), silverMetalMat);
@@ -572,8 +721,8 @@ export function buildRoadBike(): RoadBikeRig {
     createAeroTubeBetween(
       new THREE.Vector3(seatCluster.x, seatCluster.y - 0.01, 0),
       new THREE.Vector3(headTop.x, headTop.y - 0.012, 0),
-      0.036,
-      0.034,
+      0.036 * tScale,
+      0.034 * tScale,
       whiteFrameMat,
       0.005
     )
@@ -581,24 +730,24 @@ export function buildRoadBike(): RoadBikeRig {
 
   // Tapered aero head tube
   frameGroup.add(
-    createAeroTubeBetween(forkCrown, headTop, 0.052, 0.044, whiteFrameMat, 0.006)
+    createAeroTubeBetween(forkCrown, headTop, 0.052 * tScale, 0.044 * tScale, whiteFrameMat, 0.006)
   );
 
-  // Dual chainstays + drive-side AD300 decal + dropped seatstays + aero fork blades
+  // Dual chainstays + drive-side model decal + dropped seatstays + aero fork blades
   for (const side of [-1, 1]) {
     const csStart = new THREE.Vector3(bb.x, bb.y, side * 0.022);
     const csEnd = new THREE.Vector3(rearAxle.x, rearAxle.y, side * 0.064);
     frameGroup.add(
       createTubeSegment(
         [csStart, new THREE.Vector3(-0.29, 0.296, side * 0.048), csEnd],
-        0.014,
+        0.014 * Math.sqrt(tScale),
         16,
         14,
         whiteFrameMat
       )
     );
 
-    // AD300 chainstay decal on drive side
+    // Model chainstay decal on drive side
     if (side === 1) {
       const adPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.092, 0.024), ad300DecalMat);
       adPlane.position.set(-0.31, 0.300, 0.066);
@@ -615,7 +764,7 @@ export function buildRoadBike(): RoadBikeRig {
           new THREE.Vector3(-0.34, 0.48, side * 0.045),
           csEnd,
         ],
-        0.0095,
+        0.0095 * Math.sqrt(tScale),
         14,
         12,
         whiteFrameMat
@@ -628,10 +777,10 @@ export function buildRoadBike(): RoadBikeRig {
     frameGroup.add(
       createTubeSegment(
         [fkStart, new THREE.Vector3(0.432, 0.47, side * 0.042), fkEnd],
-        0.0155,
+        0.0155 * Math.sqrt(tScale),
         14,
         12,
-        whiteFrameMat
+        forkFrameMat
       )
     );
 
@@ -644,7 +793,7 @@ export function buildRoadBike(): RoadBikeRig {
     frameGroup.add(fkPin);
   }
 
-  root.add(frameGroup);
+  bikeBody.add(frameGroup);
 
   // --- 3. Black Seatpost, Saddle, Cockpit & Brakes ---
   const componentsGroup = new THREE.Group();
@@ -702,7 +851,7 @@ export function buildRoadBike(): RoadBikeRig {
     bevelSegments: 4,
   });
   saddleGeo.translate(0, 0, -0.034);
-  const saddleMesh = new THREE.Mesh(saddleGeo, matteBlackMat);
+  const saddleMesh = new THREE.Mesh(saddleGeo, saddleMat);
   saddleMesh.position.set(seatpostTop.x - 0.008, seatpostTop.y + 0.026, 0);
   saddleMesh.castShadow = true;
   componentsGroup.add(saddleMesh);
@@ -728,7 +877,7 @@ export function buildRoadBike(): RoadBikeRig {
       0.0135,
       14,
       12,
-      matteBlackMat
+      barTapeMat
     )
   );
 
@@ -747,11 +896,11 @@ export function buildRoadBike(): RoadBikeRig {
         0.0125,
         20,
         12,
-        matteBlackMat
+        barTapeMat
       )
     );
 
-    // Ergonomic raised L-TWOO brake hood
+    // Ergonomic raised brake hood
     const hoodGeo = new THREE.BoxGeometry(0.048, 0.044, 0.026);
     const hood = new THREE.Mesh(hoodGeo, matteBlackMat);
     hood.position.set(stemTip.x + 0.074, stemTip.y + 0.022, z);
@@ -790,12 +939,12 @@ export function buildRoadBike(): RoadBikeRig {
   rearCaliper.position.set(rearAxle.x + 0.058, rearAxle.y + 0.046, -0.043);
   componentsGroup.add(rearCaliper);
 
-  // --- 4. Branta 5-Arm Cutout Crankset, Chainrings & Flat Pedals ---
+  // --- 4. Cutout Crankset, Chainrings & Flat Pedals ---
   const crankset = new THREE.Group();
   crankset.position.set(bb.x, bb.y, 0);
 
   // 50T Cutout Outer Chainring (drive side z = +0.048)
-  const outerRing = createChainringMesh(0.099, 0.045, 0.004, 5, anodizedBlackMat);
+  const outerRing = createChainringMesh(0.099, 0.045, 0.004, 5, crankMat);
   outerRing.position.z = 0.048;
   crankset.add(outerRing);
 
@@ -814,7 +963,7 @@ export function buildRoadBike(): RoadBikeRig {
     crankset.add(bolt);
   }
 
-  // Sculpted Branta black crank arms + Branta wordmark + flat platform pedals
+  // Sculpted crank arms + Branta wordmark + flat platform pedals
   const armLen = 0.168;
   for (const side of [-1, 1]) {
     const arm = createAeroTubeBetween(
@@ -822,7 +971,7 @@ export function buildRoadBike(): RoadBikeRig {
       new THREE.Vector3(side * (armLen - 0.012), 0, side * 0.062),
       0.028,
       0.013,
-      anodizedBlackMat,
+      crankMat,
       0.003
     );
     crankset.add(arm);
@@ -833,7 +982,7 @@ export function buildRoadBike(): RoadBikeRig {
       crankset.add(crankLogo);
     }
 
-    // Spindle + Black flat platform pedal (matching photo)
+    // Spindle + Black flat platform pedal
     const spindleGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.036, 10);
     spindleGeo.rotateX(Math.PI / 2);
     const spindle = new THREE.Mesh(spindleGeo, silverMetalMat);
@@ -849,7 +998,7 @@ export function buildRoadBike(): RoadBikeRig {
 
   componentsGroup.add(crankset);
 
-  // --- 5. Front & Rear L-TWOO R7 Derailleurs + Curved Cable Loop + Silver Chain ---
+  // --- 5. Front & Rear Derailleurs + Curved Cable Loop + Silver Chain ---
   // Front derailleur (braze-on above chainring)
   const fdBody = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.032, 0.024), anodizedBlackMat);
   fdBody.position.set(bb.x - 0.032, bb.y + 0.115, 0.036);
@@ -881,7 +1030,7 @@ export function buildRoadBike(): RoadBikeRig {
     componentsGroup.add(jockey);
   }
 
-  // Curved black shift cable housing loop entering rear derailleur (iconic photo detail)
+  // Curved black shift cable housing loop entering rear derailleur
   componentsGroup.add(
     createTubeSegment(
       [
@@ -925,7 +1074,7 @@ export function buildRoadBike(): RoadBikeRig {
     )
   );
 
-  root.add(componentsGroup);
+  bikeBody.add(componentsGroup);
 
   const dispose = () => {
     disposed = true;

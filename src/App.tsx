@@ -5,6 +5,7 @@ import { BottomNav } from '@/src/components/BottomNav';
 import { RideDetailSheet } from '@/src/components/RideDetailSheet';
 import { useRideSync } from '@/src/hooks/useRideSync';
 import { ActivitiesPage } from '@/src/pages/ActivitiesPage';
+import { BikeStudioPage } from '@/src/pages/BikeStudioPage';
 import { DashboardPage } from '@/src/pages/DashboardPage';
 import { SettingsPage } from '@/src/pages/SettingsPage';
 import { UploadPage } from '@/src/pages/UploadPage';
@@ -41,6 +42,15 @@ export default function App() {
     updateAppName,
     randomizeAccentColor,
     resetAccentColor,
+    uploadAndGenerateCustomBike,
+    updateCustomBikeOptions,
+    setBikeHeroMode,
+    resetCustomBike,
+    uploadCustomLogo,
+    toggleLogoRemoveWhite,
+    resetCustomLogo,
+    updateCustomBikeModel,
+    saveBikeAsDefault,
   } = useRideSync();
 
   const pendingCount = rides.filter((r) => isUploadPending(r.status)).length;
@@ -85,14 +95,22 @@ export default function App() {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleLanguage}
-          aria-label="切换中英文"
-          className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#ECE9E8]/85 dark:bg-slate-800/80 border border-black/[0.04] dark:border-white/[0.06] text-xs font-medium text-[#2A2D34] dark:text-slate-200 hover:bg-[#E4E0DE] dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+        <a
+          href="https://github.com/loorays/looraysRideSync"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="GitHub"
+          title="GitHub · loorays/looraysRideSync"
+          className="p-1.5 text-[#2A2D34] dark:text-slate-200 hover:opacity-70 transition-opacity flex items-center justify-center shrink-0"
         >
-          {lang === 'zh' ? '中文 / EN' : 'EN / 中文'}
-        </button>
+          <svg
+            viewBox="0 0 24 24"
+            className="w-[22px] h-[22px] fill-current"
+            aria-hidden="true"
+          >
+            <path d="M12 1.27a11 11 0 0 0-3.48 21.46c.55.1.73-.24.73-.53v-1.85c-3.03.66-3.67-1.45-3.67-1.45-.5-1.26-1.21-1.6-1.21-1.6-.99-.68.07-.67.07-.67 1.09.08 1.67 1.12 1.67 1.12.97 1.66 2.54 1.18 3.16.9.1-.7.38-1.18.69-1.45-2.42-.27-4.96-1.21-4.96-5.38 0-1.19.42-2.16 1.12-2.92-.11-.28-.49-1.39.11-2.89 0 0 .92-.29 3 1.12a10.4 10.4 0 0 1 5.5 0c2.08-1.41 3-1.12 3-1.12.6 1.5.22 2.61.11 2.89.7.76 1.12 1.73 1.12 2.92 0 4.18-2.55 5.1-4.98 5.37.39.34.74 1.01.74 2.04v3.02c0 .29.19.63.74.53A11 11 0 0 0 12 1.27Z" />
+          </svg>
+        </a>
       </header>
 
       <BottomNav
@@ -167,6 +185,17 @@ export default function App() {
                     if (inspectingRide?.id === id) setInspectingRide(null);
                     void deleteLocalIndexOnly(id);
                   }}
+                  bikeHeroMode={settings.bikeHeroMode}
+                  customGlbId={settings.customGlbId}
+                  customBikeYawDeg={settings.customBikeYawDeg}
+                  customBikeImageUrl={settings.customBikeImageDataUrl}
+                  customBikeRawUrl={settings.customBikeRawDataUrl}
+                  customBikeStyle={settings.customBikeStyle}
+                  customBikeSensitivity={settings.customBikeSensitivity}
+                  customBikeSpec={settings.customBikeSpec}
+                  customBikeFlipped={settings.customBikeFlipped}
+                  customLogoUrl={settings.customLogoDataUrl}
+                  customModelText={settings.customBikeModel}
                 />
               )}
 
@@ -179,6 +208,24 @@ export default function App() {
                   onImportFiles={(files) => void importLocalFiles(files)}
                   onPickSmart={(el) => void pickFileSmart(el)}
                   onInspectRide={setInspectingRide}
+                />
+              )}
+
+              {activeTab === 'bike' && (
+                <BikeStudioPage
+                  settings={settings}
+                  isProcessing={isProcessing}
+                  lang={lang}
+                  t={t}
+                  onUploadBikePhoto={uploadAndGenerateCustomBike}
+                  onUpdateBikeOptions={updateCustomBikeOptions}
+                  onChangeHeroMode={setBikeHeroMode}
+                  onResetBike={resetCustomBike}
+                  onUploadLogo={uploadCustomLogo}
+                  onToggleLogoRemoveWhite={toggleLogoRemoveWhite}
+                  onResetLogo={resetCustomLogo}
+                  onUpdateModel={updateCustomBikeModel}
+                  onSaveAsDefault={saveBikeAsDefault}
                 />
               )}
 

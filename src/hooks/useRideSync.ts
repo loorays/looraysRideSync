@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pruneOrphanGlbBuffers, saveGlbBuffer } from '@/src/database/glbStore';
 import {
   clearAllRideIndexRecords,
   deleteRideIndexRecord,
   findRideBySha256,
+  getSavedDefaultGlbId,
   getSqliteStats,
   insertRideRecord,
   listAllRides,
   loadAppSettings,
   saveAppSettings,
+  saveDefaultBikeProfile,
   updateRideStatus,
 } from '@/src/database/sqliteDb';
 import { translations, type Language } from '@/src/i18n/translations';
@@ -24,12 +27,19 @@ import {
 } from '@/src/services/sync/rideSyncBridge';
 import type {
   AppSettings,
+  BikeHeroMode,
+  BikeHeroStyle,
   ImportSource,
   ParsedFitData,
   RideRecord,
   ThemeMode,
   UploadStatus,
 } from '@/src/types/ride';
+import {
+  analyzeBikePhotoFor3D,
+  generateBikeHeroImage,
+  processUploadedLogo,
+} from '@/src/utils/bikeImageProcessor';
 import { computeSha256Hex } from '@/src/utils/hash';
 import { applyAccentTokensToRoot, pickRandomAccentHex } from '@/src/utils/themeColor';
 
@@ -62,6 +72,17 @@ export function useRideSync() {
     autoScanOnLaunch: true,
     lastScanAt: null,
     selectedRideId: null,
+    bikeHeroMode: '3d',
+    customBikeRawDataUrl: null,
+    customBikeImageDataUrl: null,
+    customBikeSpec: null,
+    customBikeStyle: 'cutout',
+    customBikeSensitivity: 34,
+    customBikeFlipped: false,
+    customLogoDataUrl: null,
+    customLogoRemoveWhite: true,
+    customBikeModel: 'AD300',
+    customBikeDefaultSavedAt: null,
   });
   const [dbStats, setDbStats] = useState<{ recordCount: number; dbBytes: number }>({
     recordCount: 0,
@@ -774,6 +795,234 @@ export function useRideSync() {
     scheduleAccentPersist(next);
   }, [commitSettingsState, scheduleAccentPersist]);
 
+  const uploadAndGenerateCustomBike = useCallback(
+    async (file: File) => {
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
+        showNotice('error', tRef.current.toast.invalidGlbFile);
+        return;
+      }
+
+      setIsProcessing(true);
+      try {
+        const buffer = await file.arrayBuffer();
+        if (buffer.byteLength < 12) {
+          throw new Error('Empty model file');
+        }
+        // Validate GLB binary magic ("glTF") when uploading .glb
+        if (lower.endsWith('.glb')) {
+          const view = new DataView(buffer);
+          const magic = view.getUint32(0, true);
+          if (magic !== 0x46546c67) {
+            throw new Error('Invalid GLB header');
+          }
+        }
+
+        const current = settingsRef.current;
+        const glbId = `glb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await saveGlbBuffer(glbId, buffer);
+
+        const defaultGlbId = await getSavedDefaultGlbId();
+        await pruneOrphanGlbBuffers([glbId, defaultGlbId]);
+
+        const next: AppSettings = {
+          ...current,
+          bikeHeroMode: 'custom',
+          customGlbId: glbId,
+          customGlbFileName: file.name,
+          customGlbSizeBytes: buffer.byteLength,
+          customBikeYawDeg: 0,
+          customBikeFlipped: false,
+          customBikeRawDataUrl: null,
+          customBikeImageDataUrl: null,
+          customBikeSpec: null,
+        };
+        commitSettingsState(next);
+        await persistSettingsSafely(next);
+        showNotice('success', tRef.current.toast.glbLoaded(file.name));
+      } catch (err) {
+        console.error('GLB upload failed:', err);
+        showNotice('error', tRef.current.toast.glbLoadFailed);
+      } finally {
+        setIsProcessing(false);
+      }
+    },
+    [commitSettingsState, persistSettingsSafely, showNotice]
+  );
+
+  const updateCustomBikeOptions = useCallback(
+    async (patch: {
+      style?: BikeHeroStyle;
+      sensitivity?: number;
+      flipped?: boolean;
+      yawDeg?: number;
+    }) => {
+      const current = settingsRef.current;
+      const nextStyle = patch.style ?? current.customBikeStyle;
+      const nextSens = patch.sensitivity ?? current.customBikeSensitivity;
+      const nextFlipped = patch.flipped ?? current.customBikeFlipped;
+      const nextYawDeg = patch.yawDeg ?? current.customBikeYawDeg ?? 0;
+
+      // When a GLB model or no legacy raw image is active, update 3D display options directly
+      if (current.customGlbId || !current.customBikeRawDataUrl) {
+        const next: AppSettings = {
+          ...current,
+          bikeHeroMode: current.customGlbId ? 'custom' : current.bikeHeroMode,
+          customBikeStyle: nextStyle,
+          customBikeSensitivity: nextSens,
+          customBikeFlipped: nextFlipped,
+          customBikeYawDeg: nextYawDeg,
+        };
+        commitSettingsState(next);
+        await persistSettingsSafely(next);
+        return;
+      }
+
+      const needSpecRefresh =
+        patch.style !== undefined ||
+        patch.sensitivity !== undefined ||
+        !current.customBikeSpec;
+
+      const [regenerated, spec] = await Promise.all([
+        generateBikeHeroImage(current.customBikeRawDataUrl, {
+          style: nextStyle,
+          sensitivity: nextSens,
+          flipped: nextFlipped,
+        }),
+        needSpecRefresh
+          ? analyzeBikePhotoFor3D(current.customBikeRawDataUrl, {
+              style: nextStyle,
+              sensitivity: nextSens,
+            })
+          : Promise.resolve(current.customBikeSpec ?? null),
+      ]);
+      const next: AppSettings = {
+        ...current,
+        bikeHeroMode: 'custom',
+        customBikeStyle: nextStyle,
+        customBikeSensitivity: nextSens,
+        customBikeFlipped: nextFlipped,
+        customBikeYawDeg: nextYawDeg,
+        customBikeImageDataUrl: regenerated,
+        customBikeSpec: spec,
+      };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+    },
+    [commitSettingsState, persistSettingsSafely]
+  );
+
+  const setBikeHeroMode = useCallback(
+    async (mode: BikeHeroMode) => {
+      const next: AppSettings = { ...settingsRef.current, bikeHeroMode: mode };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+    },
+    [commitSettingsState, persistSettingsSafely]
+  );
+
+  const resetCustomBike = useCallback(async () => {
+    const next: AppSettings = {
+      ...settingsRef.current,
+      bikeHeroMode: '3d',
+      customGlbId: null,
+      customGlbFileName: null,
+      customGlbSizeBytes: null,
+      customBikeYawDeg: 0,
+      customBikeFlipped: false,
+      customBikeRawDataUrl: null,
+      customBikeImageDataUrl: null,
+      customBikeSpec: null,
+    };
+    commitSettingsState(next);
+    await persistSettingsSafely(next);
+    const defaultGlbId = await getSavedDefaultGlbId();
+    await pruneOrphanGlbBuffers([defaultGlbId]);
+    showNotice('info', tRef.current.toast.bikeReset);
+  }, [commitSettingsState, persistSettingsSafely, showNotice]);
+
+  const uploadCustomLogo = useCallback(
+    async (file: File, removeWhiteOverride?: boolean) => {
+      setIsProcessing(true);
+      try {
+        const current = settingsRef.current;
+        const removeWhite = removeWhiteOverride ?? current.customLogoRemoveWhite;
+        const logoDataUrl = await processUploadedLogo(file, removeWhite);
+        const next: AppSettings = {
+          ...current,
+          customLogoDataUrl: logoDataUrl,
+          customLogoRemoveWhite: removeWhite,
+        };
+        commitSettingsState(next);
+        await persistSettingsSafely(next);
+        showNotice('success', tRef.current.toast.logoUpdated);
+      } catch (err) {
+        console.error('Custom logo upload failed:', err);
+        showNotice('error', tRef.current.toast.bikeGenerateFailed);
+      } finally {
+        setIsProcessing(false);
+      }
+    },
+    [commitSettingsState, persistSettingsSafely, showNotice]
+  );
+
+  const toggleLogoRemoveWhite = useCallback(
+    async (removeWhite: boolean) => {
+      const next: AppSettings = {
+        ...settingsRef.current,
+        customLogoRemoveWhite: removeWhite,
+      };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+    },
+    [commitSettingsState, persistSettingsSafely]
+  );
+
+  const resetCustomLogo = useCallback(async () => {
+    const next: AppSettings = {
+      ...settingsRef.current,
+      customLogoDataUrl: null,
+    };
+    commitSettingsState(next);
+    await persistSettingsSafely(next);
+    showNotice('info', tRef.current.toast.logoReset);
+  }, [commitSettingsState, persistSettingsSafely, showNotice]);
+
+  const updateCustomBikeModel = useCallback(
+    async (rawModel: string) => {
+      const trimmed = rawModel.trim() || 'AD300';
+      const next: AppSettings = {
+        ...settingsRef.current,
+        customBikeModel: trimmed,
+      };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+      showNotice('success', tRef.current.toast.modelUpdated(trimmed));
+    },
+    [commitSettingsState, persistSettingsSafely, showNotice]
+  );
+
+  const saveBikeAsDefault = useCallback(
+    async (modelOverride?: string) => {
+      if (accentSaveTimerRef.current !== null) {
+        window.clearTimeout(accentSaveTimerRef.current);
+        accentSaveTimerRef.current = null;
+      }
+      const current = settingsRef.current;
+      const trimmedModel = (modelOverride ?? current.customBikeModel).trim() || 'AD300';
+      const next: AppSettings = {
+        ...current,
+        customBikeModel: trimmedModel,
+        customBikeDefaultSavedAt: new Date().toISOString(),
+      };
+      commitSettingsState(next);
+      await saveDefaultBikeProfile(next);
+      await pruneOrphanGlbBuffers([next.customGlbId]);
+      showNotice('success', tRef.current.toast.bikeDefaultSaved);
+    },
+    [commitSettingsState, showNotice]
+  );
+
   const selectedRide =
     rides.find((r) => r.id === settings.selectedRideId) ?? rides[0] ?? null;
 
@@ -804,5 +1053,14 @@ export function useRideSync() {
     updateAppName,
     randomizeAccentColor,
     resetAccentColor,
+    uploadAndGenerateCustomBike,
+    updateCustomBikeOptions,
+    setBikeHeroMode,
+    resetCustomBike,
+    uploadCustomLogo,
+    toggleLogoRemoveWhite,
+    resetCustomLogo,
+    updateCustomBikeModel,
+    saveBikeAsDefault,
   };
 }

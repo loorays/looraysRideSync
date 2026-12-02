@@ -74,8 +74,6 @@ export function SettingsPage({
           </span>
         </div>
 
-        <p className="text-xs text-slate-500 dark:text-slate-400">{t.settings.appNameHint}</p>
-
         <div className="flex flex-col gap-2.5">
           <div
             className={`w-full flex items-center rounded-xl border bg-slate-50 dark:bg-[#0F1319] overflow-hidden transition-colors ${
@@ -310,6 +308,12 @@ export function SettingsPage({
           <span>{t.settings.clearIndex}</span>
         </button>
       </section>
+
+      <p className="pt-2 pb-2 text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
+        由loorays创作，开源项目，制作不易，
+        <br />
+        如对你有所帮助，请给个star⭐
+      </p>
     </div>
   );
 }

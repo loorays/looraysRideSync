@@ -24,7 +24,7 @@ import {
 } from '@/src/components/RoadBike3DHero';
 import { RideTelemetryCharts } from '@/src/components/RideTelemetryCharts';
 import type { Language, Translations } from '@/src/i18n/translations';
-import type { RideRecord } from '@/src/types/ride';
+import type { BikeHeroMode, BikeHeroStyle, CustomBike3DSpec, RideRecord } from '@/src/types/ride';
 import {
   formatCadence,
   formatDeviceName,
@@ -52,6 +52,17 @@ interface DashboardPageProps {
   onQuickUpload: (ride: RideRecord) => void;
   onInspectRide: (ride: RideRecord) => void;
   onDeleteRide: (rideId: string) => void;
+  bikeHeroMode?: BikeHeroMode;
+  customGlbId?: string | null;
+  customBikeYawDeg?: number;
+  customBikeImageUrl?: string | null;
+  customBikeRawUrl?: string | null;
+  customBikeStyle?: BikeHeroStyle;
+  customBikeSensitivity?: number;
+  customBikeSpec?: CustomBike3DSpec | null;
+  customBikeFlipped?: boolean;
+  customLogoUrl?: string | null;
+  customModelText?: string | null;
 }
 
 function buildSmoothSvgCurve(
@@ -174,6 +185,17 @@ export function DashboardPage({
   onQuickUpload,
   onInspectRide,
   onDeleteRide,
+  bikeHeroMode = '3d',
+  customGlbId = null,
+  customBikeYawDeg = 0,
+  customBikeImageUrl = null,
+  customBikeRawUrl = null,
+  customBikeStyle = 'cutout',
+  customBikeSensitivity = 34,
+  customBikeSpec = null,
+  customBikeFlipped = false,
+  customLogoUrl = null,
+  customModelText = null,
 }: DashboardPageProps) {
   const distSparkGradId = useId();
   const calSparkGradId = useId();
@@ -510,12 +532,27 @@ export function DashboardPage({
               <RoadBikeFallbackSvg />
             </div>
             <div className="relative z-10 max-w-full">
-              <RoadBikeInfoLabel lang={lang} />
+              <RoadBikeInfoLabel lang={lang} logoSrc={customLogoUrl} modelText={customModelText} />
             </div>
           </div>
         }
       >
-        <RoadBike3DHero speedKmh={avgSpeedKmh} lang={lang} paused={paused} />
+        <RoadBike3DHero
+          speedKmh={avgSpeedKmh}
+          lang={lang}
+          paused={paused}
+          bikeHeroMode={bikeHeroMode}
+          customGlbId={customGlbId}
+          customBikeYawDeg={customBikeYawDeg}
+          customBikeImageUrl={customBikeImageUrl}
+          customBikeRawUrl={customBikeRawUrl}
+          customBikeStyle={customBikeStyle}
+          customBikeSensitivity={customBikeSensitivity}
+          customBikeSpec={customBikeSpec}
+          customBikeFlipped={customBikeFlipped}
+          customLogoUrl={customLogoUrl}
+          customModelText={customModelText}
+        />
       </ErrorBoundary>
 
       {/* Bento Top 3 Telemetry Cards (matching UI design reference) */}

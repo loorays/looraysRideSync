@@ -83,6 +83,23 @@ export interface RideRecord {
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export type BikeHeroMode = '3d' | 'custom';
+export type BikeHeroStyle = 'cutout' | 'studio' | 'original';
+
+export interface CustomBike3DSpec {
+  frameColor: string;
+  forkColor: string;
+  rimColor: string;
+  tireWallColor: string | null;
+  saddleColor: string;
+  barTapeColor: string;
+  rimDepth: 'shallow' | 'mid' | 'deep';
+  tubeScale: number;
+  glossFinish: boolean;
+  silverDrivetrain: boolean;
+  autoDetectedAt?: string;
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   language: 'zh' | 'en';
@@ -93,6 +110,21 @@ export interface AppSettings {
   autoScanOnLaunch: boolean;
   lastScanAt: string | null;
   selectedRideId: string | null;
+  bikeHeroMode: BikeHeroMode;
+  customBikeRawDataUrl: string | null;
+  customBikeImageDataUrl: string | null;
+  customBikeSpec?: CustomBike3DSpec | null;
+  customGlbId?: string | null;
+  customGlbFileName?: string | null;
+  customGlbSizeBytes?: number | null;
+  customBikeYawDeg?: number;
+  customBikeStyle: BikeHeroStyle;
+  customBikeSensitivity: number;
+  customBikeFlipped: boolean;
+  customLogoDataUrl: string | null;
+  customLogoRemoveWhite: boolean;
+  customBikeModel: string;
+  customBikeDefaultSavedAt?: string | null;
 }
 
-export type AppTab = 'dashboard' | 'activities' | 'upload' | 'settings';
+export type AppTab = 'dashboard' | 'activities' | 'bike' | 'upload' | 'settings';

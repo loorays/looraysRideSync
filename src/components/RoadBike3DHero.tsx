@@ -3,13 +3,27 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
-import { buildRoadBike } from '@/src/components/bike3d/buildRoadBike';
+import { buildGlbBike3D } from '@/src/components/bike3d/buildGlbBike3D';
+import { buildPhotoBike3D } from '@/src/components/bike3d/buildPhotoBike3D';
+import { buildRoadBike, type RoadBikeRig } from '@/src/components/bike3d/buildRoadBike';
 import type { Language } from '@/src/i18n/translations';
+import type { BikeHeroMode, BikeHeroStyle, CustomBike3DSpec } from '@/src/types/ride';
 
 interface RoadBike3DHeroProps {
   speedKmh?: number | null;
   lang?: Language;
   paused?: boolean;
+  bikeHeroMode?: BikeHeroMode;
+  customGlbId?: string | null;
+  customBikeYawDeg?: number;
+  customBikeImageUrl?: string | null;
+  customBikeRawUrl?: string | null;
+  customBikeStyle?: BikeHeroStyle;
+  customBikeSensitivity?: number;
+  customBikeSpec?: CustomBike3DSpec | null;
+  customBikeFlipped?: boolean;
+  customLogoUrl?: string | null;
+  customModelText?: string | null;
 }
 
 interface SpeedStreak {
@@ -189,20 +203,32 @@ export function RoadBikeFallbackSvg() {
   );
 }
 
-/** Full-width bottom row: XDS logo left-aligned, 'XDS AD300' right-aligned */
-export function RoadBikeInfoLabel(_props: {
+/** Full-width bottom row: brand logo left-aligned, bike model right-aligned */
+export function RoadBikeInfoLabel({
+  logoSrc,
+  modelText,
+}: {
   speedKmh?: number | null;
   lang?: Language;
+  logoSrc?: string | null;
+  modelText?: string | null;
 }) {
+  const isCustomLogo = Boolean(logoSrc);
+  const resolvedModel = modelText?.trim() || 'AD300';
+
   return (
     <div className="w-full flex flex-row items-center justify-between gap-2 whitespace-nowrap">
       <img
-        src="/assets/aistudio/image_59bba9c5.png"
-        alt="XDS"
-        className="h-[12px] sm:h-[14px] w-auto object-contain opacity-80 mix-blend-multiply dark:invert dark:mix-blend-screen dark:opacity-90 select-none pointer-events-none shrink-0"
+        src={logoSrc || '/assets/aistudio/image_59bba9c5.png'}
+        alt="Brand Logo"
+        className={
+          isCustomLogo
+            ? 'h-[15px] sm:h-[18px] max-w-[140px] w-auto object-contain select-none pointer-events-none shrink-0'
+            : 'h-[12px] sm:h-[14px] w-auto object-contain opacity-80 mix-blend-multiply dark:invert dark:mix-blend-screen dark:opacity-90 select-none pointer-events-none shrink-0'
+        }
       />
-      <span className="font-[Verdana] italic font-black text-[15px] sm:text-[17px] tracking-[-0.04em] bg-gradient-to-br from-[#15181E] via-[#3A4150] to-[#7B8291] dark:from-white dark:via-slate-200 dark:to-slate-400 bg-clip-text text-transparent text-right leading-none select-none pr-1">
-        AD300
+      <span className="font-[Verdana] italic font-black text-[15px] sm:text-[17px] tracking-[-0.04em] bg-gradient-to-br from-[#15181E] via-[#3A4150] to-[#7B8291] dark:from-white dark:via-slate-200 dark:to-slate-400 bg-clip-text text-transparent text-right leading-none select-none pr-1 truncate max-w-[55%]">
+        {resolvedModel}
       </span>
     </div>
   );
@@ -212,14 +238,66 @@ export function RoadBike3DHero({
   speedKmh,
   lang = 'zh',
   paused = false,
+  bikeHeroMode = '3d',
+  customGlbId = null,
+  customBikeYawDeg = 0,
+  customBikeImageUrl = null,
+  customBikeRawUrl = null,
+  customBikeStyle = 'cutout',
+  customBikeSensitivity = 34,
+  customBikeFlipped = false,
+  customLogoUrl = null,
+  customModelText = null,
 }: RoadBike3DHeroProps) {
+  const sourcePhotoUrl = customBikeRawUrl || customBikeImageUrl;
+  const effectiveFlipped = Boolean(
+    customGlbId ? customBikeFlipped : customBikeRawUrl ? customBikeFlipped : false
+  );
+  const isGlbActive = bikeHeroMode === 'custom' && Boolean(customGlbId);
+  const isCustomActive = bikeHeroMode === 'custom' && Boolean(customGlbId || sourcePhotoUrl);
+
   const mountRef = useRef<HTMLDivElement | null>(null);
   const speedRef = useRef<number | null>(speedKmh ?? null);
   const pausedRef = useRef(paused);
+  const flippedRef = useRef(Boolean(effectiveFlipped && isCustomActive));
+  flippedRef.current = Boolean(effectiveFlipped && isCustomActive);
   const resumeLoopRef = useRef<(() => void) | null>(null);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [glbStatus, setGlbStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+
+  const activeRigRef = useRef<RoadBikeRig | null>(null);
+  const syncRigRef = useRef<
+    ((
+      custom: boolean,
+      glbId: string | null,
+      yawDeg: number,
+      photoUrl: string | null,
+      style: BikeHeroStyle,
+      sensitivity: number,
+      flipped: boolean
+    ) => void) | null
+  >(null);
+
+  const initialRigStateRef = useRef({
+    custom: isCustomActive,
+    glbId: isGlbActive ? customGlbId : null,
+    yawDeg: customBikeYawDeg,
+    photoUrl: sourcePhotoUrl,
+    style: customBikeStyle,
+    sensitivity: customBikeSensitivity,
+    flipped: effectiveFlipped,
+  });
+  initialRigStateRef.current = {
+    custom: isCustomActive,
+    glbId: isGlbActive ? customGlbId : null,
+    yawDeg: customBikeYawDeg,
+    photoUrl: sourcePhotoUrl,
+    style: customBikeStyle,
+    sensitivity: customBikeSensitivity,
+    flipped: effectiveFlipped,
+  };
 
   useEffect(() => {
     speedRef.current = speedKmh ?? null;
@@ -231,6 +309,27 @@ export function RoadBike3DHero({
       resumeLoopRef.current?.();
     }
   }, [paused]);
+
+  useEffect(() => {
+    syncRigRef.current?.(
+      isCustomActive,
+      isGlbActive ? customGlbId : null,
+      customBikeYawDeg,
+      sourcePhotoUrl,
+      customBikeStyle,
+      customBikeSensitivity,
+      effectiveFlipped
+    );
+  }, [
+    isCustomActive,
+    isGlbActive,
+    customGlbId,
+    customBikeYawDeg,
+    sourcePhotoUrl,
+    customBikeStyle,
+    customBikeSensitivity,
+    effectiveFlipped,
+  ]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -330,7 +429,7 @@ export function RoadBike3DHero({
       envRT = null;
     }
 
-    // 3-Point Studio Lighting + Overhead Softbox
+    // 3-Point Studio Lighting + Overhead Softbox (calibrated per rig type)
     const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.92);
     scene.add(hemi);
 
@@ -355,23 +454,120 @@ export function RoadBike3DHero({
     rimLight.position.set(-2.2, 2.0, -2.4);
     scene.add(rimLight);
 
+    let softbox: THREE.RectAreaLight | null = null;
+    let fallbackFill: THREE.DirectionalLight | null = null;
     if (!isSoftwareGl) {
       try {
         RectAreaLightUniformsLib.init();
-        const softbox = new THREE.RectAreaLight(0xffffff, 2.8, 2.4, 0.9);
+        softbox = new THREE.RectAreaLight(0xffffff, 2.8, 2.4, 0.9);
         softbox.position.set(0, 2.1, 0.7);
         softbox.lookAt(0, 0.45, 0);
         scene.add(softbox);
       } catch {
-        const fill = new THREE.DirectionalLight(0xffffff, 0.75);
-        fill.position.set(0, 2.2, 1.2);
-        scene.add(fill);
+        fallbackFill = new THREE.DirectionalLight(0xffffff, 0.75);
+        fallbackFill.position.set(0, 2.2, 1.2);
+        scene.add(fallbackFill);
       }
     }
 
-    // Build Composite 3D Road Bike (Photo-accurate XDS AD300)
-    const bike = buildRoadBike();
-    scene.add(bike.root);
+    const applyStageLighting = (mode: 'default' | 'glb' | 'photo') => {
+      if (mode === 'glb') {
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        renderer.toneMappingExposure = 0.94;
+        scene.environmentIntensity = 0.22;
+        hemi.intensity = 0.28;
+        hemi.groundColor.setHex(0x1e293b);
+        keyLight.intensity = 1.35;
+        rimLight.intensity = 0.6;
+        if (softbox) softbox.intensity = 0.3;
+        if (fallbackFill) fallbackFill.intensity = 0.25;
+      } else if (mode === 'photo') {
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        renderer.toneMappingExposure = 0.98;
+        scene.environmentIntensity = 0.25;
+        hemi.intensity = 0.42;
+        hemi.groundColor.setHex(0x1e293b);
+        keyLight.intensity = 1.45;
+        rimLight.intensity = 0.7;
+        if (softbox) softbox.intensity = 0.45;
+        if (fallbackFill) fallbackFill.intensity = 0.3;
+      } else {
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.12;
+        scene.environmentIntensity = 1.0;
+        hemi.intensity = 0.92;
+        hemi.groundColor.setHex(0x334155);
+        keyLight.intensity = 2.05;
+        rimLight.intensity = 1.35;
+        if (softbox) softbox.intensity = 2.8;
+        if (fallbackFill) fallbackFill.intensity = 0.75;
+      }
+    };
+
+    // Host group that dynamically holds either default AD300 or custom 3D road bike
+    const bikeHost = new THREE.Group();
+    scene.add(bikeHost);
+
+    let rigToken = 0;
+    const mountActiveRig = (
+      custom: boolean,
+      glbId: string | null,
+      yawDeg: number,
+      photoUrl: string | null,
+      style: BikeHeroStyle,
+      sensitivity: number,
+      flipped: boolean
+    ) => {
+      const currentToken = ++rigToken;
+      if (activeRigRef.current) {
+        bikeHost.remove(activeRigRef.current.root);
+        activeRigRef.current.dispose();
+        activeRigRef.current = null;
+      }
+      if (custom && glbId) {
+        applyStageLighting('glb');
+        setGlbStatus('loading');
+        const rig = buildGlbBike3D(glbId, {
+          style,
+          yawDeg,
+          flipped,
+          onStatus: (status) => {
+            if (currentToken === rigToken) {
+              setGlbStatus(status);
+            }
+          },
+        });
+        activeRigRef.current = rig;
+        bikeHost.add(rig.root);
+      } else if (custom && photoUrl) {
+        applyStageLighting('photo');
+        setGlbStatus('idle');
+        const rig = buildPhotoBike3D(photoUrl, {
+          style,
+          sensitivity,
+          flipped,
+        });
+        activeRigRef.current = rig;
+        bikeHost.add(rig.root);
+      } else {
+        applyStageLighting('default');
+        setGlbStatus('idle');
+        const rig = buildRoadBike();
+        activeRigRef.current = rig;
+        bikeHost.add(rig.root);
+      }
+    };
+
+    syncRigRef.current = mountActiveRig;
+    mountActiveRig(
+      initialRigStateRef.current.custom,
+      initialRigStateRef.current.glbId,
+      initialRigStateRef.current.yawDeg,
+      initialRigStateRef.current.photoUrl,
+      initialRigStateRef.current.style,
+      initialRigStateRef.current.sensitivity,
+      initialRigStateRef.current.flipped
+    );
 
     // Tightly bounded Aerodynamic Wind-Flow Streaks + Road Speed Dashes
     const streaks: SpeedStreak[] = [];
@@ -605,15 +801,24 @@ export function RoadBike3DHero({
       if (!prefersReducedMotion) {
         const kmh = speedRef.current ?? 32;
         const wheelAngularSpeed = Math.min(Math.max(kmh / 6.2, 2.8), 7.8);
-        bike.frontWheel.rotation.z -= delta * wheelAngularSpeed;
-        bike.rearWheel.rotation.z -= delta * wheelAngularSpeed;
-        bike.crankset.rotation.z -= delta * wheelAngularSpeed * 0.45;
+        const spinSign = activeRigRef.current?.spinDir ?? 1;
+        if (activeRigRef.current) {
+          const { frontWheel, rearWheel, crankset, mixer } = activeRigRef.current;
+          frontWheel.rotation.z -= spinSign * delta * wheelAngularSpeed;
+          rearWheel.rotation.z -= spinSign * delta * wheelAngularSpeed;
+          crankset.rotation.z -= spinSign * delta * wheelAngularSpeed * 0.45;
+          mixer?.update(delta);
+        }
 
         const linearFlow = Math.min(Math.max(kmh / 15, 1.3), 3.4);
+        const facingWorldRight = (spinSign === 1) !== flippedRef.current;
+        const dirSign = facingWorldRight ? -1 : 1;
         for (const s of streaks) {
-          s.mesh.position.x -= delta * linearFlow * s.speedScale;
-          if (s.mesh.position.x < s.minX) {
+          s.mesh.position.x += dirSign * delta * linearFlow * s.speedScale;
+          if (dirSign < 0 && s.mesh.position.x < s.minX) {
             s.mesh.position.x = s.resetX;
+          } else if (dirSign > 0 && s.mesh.position.x > s.resetX) {
+            s.mesh.position.x = s.minX;
           }
         }
       }
@@ -665,7 +870,13 @@ export function RoadBike3DHero({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
-      bike.dispose();
+      syncRigRef.current = null;
+      if (activeRigRef.current) {
+        bikeHost.remove(activeRigRef.current.root);
+        activeRigRef.current.dispose();
+        activeRigRef.current = null;
+      }
+      scene.remove(bikeHost);
       windGeo.dispose();
       roadDashGeo.dispose();
       windSlateMat.dispose();
@@ -685,10 +896,18 @@ export function RoadBike3DHero({
 
   return (
     <div className="relative w-full overflow-hidden select-none pb-0 border-0 bg-transparent">
-      {/* Large Centered Frameless Bike Stage — maximized scale clipped cleanly inside container */}
+      {/* Large Centered Frameless 3D Bike Stage */}
       {webglUnavailable ? (
         <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] flex items-center justify-center overflow-hidden border-0 bg-transparent">
-          <RoadBikeFallbackSvg />
+          {isCustomActive && customBikeImageUrl ? (
+            <img
+              src={customBikeImageUrl}
+              alt={customModelText?.trim() || 'Custom Road Bike'}
+              className="max-w-full max-h-full w-auto h-full object-contain drop-shadow-[0_12px_20px_rgba(15,23,42,0.14)]"
+            />
+          ) : (
+            <RoadBikeFallbackSvg />
+          )}
         </div>
       ) : (
         <div className="relative w-full max-w-[780px] mx-auto h-[230px] sm:h-[300px] lg:h-[330px] overflow-hidden border-0 bg-transparent">
@@ -697,6 +916,18 @@ export function RoadBike3DHero({
           {contextLost && (
             <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-500 dark:text-slate-400 pointer-events-none">
               {lang === 'zh' ? '3D 视图恢复中...' : 'Restoring 3D...'}
+            </div>
+          )}
+
+          {!contextLost && isGlbActive && glbStatus === 'loading' && (
+            <div className="absolute inset-0 flex items-center justify-center text-xs font-medium text-slate-500 dark:text-slate-400 pointer-events-none">
+              {lang === 'zh' ? '3D 模型加载中...' : 'Loading 3D model...'}
+            </div>
+          )}
+
+          {!contextLost && isGlbActive && glbStatus === 'error' && (
+            <div className="absolute inset-0 flex items-center justify-center text-xs font-medium text-rose-500 pointer-events-none">
+              {lang === 'zh' ? '模型加载失败，请更换 .glb 文件' : 'Failed to load .glb model'}
             </div>
           )}
         </div>
@@ -709,9 +940,9 @@ export function RoadBike3DHero({
         </div>
       )}
 
-      {/* Bottom Row: '喜德盛' left-aligned, 'XDS AD300' right-aligned */}
+      {/* Bottom Row: Brand logo left-aligned, bike model right-aligned */}
       <div className="relative z-10 max-w-full">
-        <RoadBikeInfoLabel lang={lang} />
+        <RoadBikeInfoLabel lang={lang} logoSrc={customLogoUrl} modelText={customModelText} />
       </div>
     </div>
   );

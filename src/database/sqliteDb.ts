@@ -244,6 +244,101 @@ export async function clearAllRideIndexRecords(): Promise<void> {
   await flushDb(db);
 }
 
+const DEFAULT_BIKE_SQLITE_KEY = 'default_bike_profile_v1';
+const DEFAULT_BIKE_LS_KEY = 'ridesync_default_bike_v1';
+
+interface DefaultBikeProfile {
+  bikeHeroMode: AppSettings['bikeHeroMode'];
+  customBikeRawDataUrl: string | null;
+  customBikeImageDataUrl: string | null;
+  customBikeSpec?: AppSettings['customBikeSpec'];
+  customGlbId?: string | null;
+  customGlbFileName?: string | null;
+  customGlbSizeBytes?: number | null;
+  customBikeYawDeg?: number;
+  customBikeStyle: AppSettings['customBikeStyle'];
+  customBikeSensitivity: number;
+  customBikeFlipped: boolean;
+  customLogoDataUrl: string | null;
+  customLogoRemoveWhite: boolean;
+  customBikeModel: string;
+  savedAt: string;
+}
+
+function readLocalDefaultBikeProfile(): DefaultBikeProfile | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(DEFAULT_BIKE_LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DefaultBikeProfile>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.savedAt) return null;
+    return {
+      bikeHeroMode: parsed.bikeHeroMode === 'custom' ? 'custom' : '3d',
+      customBikeRawDataUrl: parsed.customBikeRawDataUrl ?? null,
+      customBikeImageDataUrl: parsed.customBikeImageDataUrl ?? null,
+      customBikeSpec: parsed.customBikeSpec ?? null,
+      customGlbId: parsed.customGlbId ?? null,
+      customGlbFileName: parsed.customGlbFileName ?? null,
+      customGlbSizeBytes:
+        typeof parsed.customGlbSizeBytes === 'number' ? parsed.customGlbSizeBytes : null,
+      customBikeYawDeg:
+        typeof parsed.customBikeYawDeg === 'number' ? parsed.customBikeYawDeg : 0,
+      customBikeStyle: parsed.customBikeStyle ?? 'cutout',
+      customBikeSensitivity:
+        typeof parsed.customBikeSensitivity === 'number' ? parsed.customBikeSensitivity : 34,
+      customBikeFlipped: Boolean(parsed.customBikeFlipped),
+      customLogoDataUrl: parsed.customLogoDataUrl ?? null,
+      customLogoRemoveWhite: parsed.customLogoRemoveWhite ?? true,
+      customBikeModel: parsed.customBikeModel?.trim() || 'AD300',
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDefaultBikeProfile(profile: DefaultBikeProfile): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(DEFAULT_BIKE_LS_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore localStorage quota limits; SQLite + IndexedDB holds full snapshot
+  }
+}
+
+function readSqliteDefaultBikeProfile(db: Database): DefaultBikeProfile | null {
+  try {
+    const res = db.exec(
+      `SELECT value FROM app_settings WHERE key = '${DEFAULT_BIKE_SQLITE_KEY}' LIMIT 1`
+    );
+    if (res.length === 0 || res[0].values.length === 0) return null;
+    const parsed = JSON.parse(String(res[0].values[0][0])) as Partial<DefaultBikeProfile>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.savedAt) return null;
+    return {
+      bikeHeroMode: parsed.bikeHeroMode === 'custom' ? 'custom' : '3d',
+      customBikeRawDataUrl: parsed.customBikeRawDataUrl ?? null,
+      customBikeImageDataUrl: parsed.customBikeImageDataUrl ?? null,
+      customBikeSpec: parsed.customBikeSpec ?? null,
+      customGlbId: parsed.customGlbId ?? null,
+      customGlbFileName: parsed.customGlbFileName ?? null,
+      customGlbSizeBytes:
+        typeof parsed.customGlbSizeBytes === 'number' ? parsed.customGlbSizeBytes : null,
+      customBikeYawDeg:
+        typeof parsed.customBikeYawDeg === 'number' ? parsed.customBikeYawDeg : 0,
+      customBikeStyle: parsed.customBikeStyle ?? 'cutout',
+      customBikeSensitivity:
+        typeof parsed.customBikeSensitivity === 'number' ? parsed.customBikeSensitivity : 34,
+      customBikeFlipped: Boolean(parsed.customBikeFlipped),
+      customLogoDataUrl: parsed.customLogoDataUrl ?? null,
+      customLogoRemoveWhite: parsed.customLogoRemoveWhite ?? true,
+      customBikeModel: parsed.customBikeModel?.trim() || 'AD300',
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   language: 'zh',
@@ -254,17 +349,63 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoScanOnLaunch: true,
   lastScanAt: null,
   selectedRideId: null,
+  bikeHeroMode: '3d',
+  customBikeRawDataUrl: null,
+  customBikeImageDataUrl: null,
+  customBikeSpec: null,
+  customGlbId: null,
+  customGlbFileName: null,
+  customGlbSizeBytes: null,
+  customBikeYawDeg: 0,
+  customBikeStyle: 'cutout',
+  customBikeSensitivity: 34,
+  customBikeFlipped: false,
+  customLogoDataUrl: null,
+  customLogoRemoveWhite: true,
+  customBikeModel: 'AD300',
+  customBikeDefaultSavedAt: null,
 };
 
 export async function loadAppSettings(): Promise<AppSettings> {
   const db = await getSqliteDb();
   const res = db.exec("SELECT value FROM app_settings WHERE key = 'settings' LIMIT 1");
+  const savedDefaultProfile =
+    readSqliteDefaultBikeProfile(db) ?? readLocalDefaultBikeProfile();
+
   if (res.length === 0 || res[0].values.length === 0) {
-    return DEFAULT_SETTINGS;
+    if (!savedDefaultProfile) return DEFAULT_SETTINGS;
+    const restored: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      ...savedDefaultProfile,
+      customBikeDefaultSavedAt: savedDefaultProfile.savedAt,
+    };
+    db.run(
+      `INSERT INTO app_settings (key, value) VALUES ('settings', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [JSON.stringify(restored)]
+    );
+    await flushDb(db);
+    return restored;
   }
+
   try {
     const parsed = JSON.parse(String(res[0].values[0][0])) as Partial<AppSettings>;
-    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    let merged: AppSettings = { ...DEFAULT_SETTINGS, ...parsed };
+
+    // Restore saved startup default profile automatically if current settings lost it
+    if (
+      savedDefaultProfile &&
+      !parsed.customBikeDefaultSavedAt &&
+      !parsed.customGlbId &&
+      !parsed.customBikeImageDataUrl &&
+      !parsed.customLogoDataUrl
+    ) {
+      merged = {
+        ...merged,
+        ...savedDefaultProfile,
+        customBikeDefaultSavedAt: savedDefaultProfile.savedAt,
+      };
+    }
 
     // Ensure one-time migration to the new Light-first UI default while preserving subsequent user choices
     const migRes = db.exec(
@@ -286,6 +427,13 @@ export async function loadAppSettings(): Promise<AppSettings> {
 
     return merged;
   } catch {
+    if (savedDefaultProfile) {
+      return {
+        ...DEFAULT_SETTINGS,
+        ...savedDefaultProfile,
+        customBikeDefaultSavedAt: savedDefaultProfile.savedAt,
+      };
+    }
     return DEFAULT_SETTINGS;
   }
 }
@@ -298,6 +446,55 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
     [JSON.stringify(settings)]
   );
   await flushDb(db);
+}
+
+export async function getSavedDefaultGlbId(): Promise<string | null> {
+  try {
+    const db = await getSqliteDb();
+    const prof = readSqliteDefaultBikeProfile(db) ?? readLocalDefaultBikeProfile();
+    return prof?.customGlbId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDefaultBikeProfile(settings: AppSettings): Promise<void> {
+  const db = await getSqliteDb();
+  const savedAt = settings.customBikeDefaultSavedAt || new Date().toISOString();
+  const profile: DefaultBikeProfile = {
+    bikeHeroMode: settings.bikeHeroMode,
+    customBikeRawDataUrl: settings.customBikeRawDataUrl,
+    customBikeImageDataUrl: settings.customBikeImageDataUrl,
+    customBikeSpec: settings.customBikeSpec ?? null,
+    customGlbId: settings.customGlbId ?? null,
+    customGlbFileName: settings.customGlbFileName ?? null,
+    customGlbSizeBytes: settings.customGlbSizeBytes ?? null,
+    customBikeYawDeg: settings.customBikeYawDeg ?? 0,
+    customBikeStyle: settings.customBikeStyle,
+    customBikeSensitivity: settings.customBikeSensitivity,
+    customBikeFlipped: settings.customBikeFlipped,
+    customLogoDataUrl: settings.customLogoDataUrl,
+    customLogoRemoveWhite: settings.customLogoRemoveWhite,
+    customBikeModel: settings.customBikeModel.trim() || 'AD300',
+    savedAt,
+  };
+  const nextSettings: AppSettings = {
+    ...settings,
+    customBikeDefaultSavedAt: savedAt,
+  };
+
+  db.run(
+    `INSERT INTO app_settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [DEFAULT_BIKE_SQLITE_KEY, JSON.stringify(profile)]
+  );
+  db.run(
+    `INSERT INTO app_settings (key, value) VALUES ('settings', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [JSON.stringify(nextSettings)]
+  );
+  await flushDb(db);
+  writeLocalDefaultBikeProfile(profile);
 }
 
 export async function getSqliteStats(): Promise<{ recordCount: number; dbBytes: number }> {
