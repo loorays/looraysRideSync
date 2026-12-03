@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="32" android:viewportHeight="32">
+    <path android:pathData="M8.5,0H23.5A8.5,8.5 0,0 1,32 8.5V23.5A8.5,8.5 0,0 1,23.5 32H8.5A8.5,8.5 0,0 1,0 23.5V8.5A8.5,8.5 0,0 1,8.5 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="0" android:endX="32" android:endY="32"
+                android:startColor="#FF6B2B" android:centerColor="#FC4C02" android:endColor="#DD3800" />
+        </aapt:attr>
+    </path>
+    <group android:pivotX="16" android:pivotY="16" android:scaleX="0.8" android:scaleY="0.8">
+        <path android:pathData="M23.2,14.4A7.6,7.6 0,1 0,21.4 21.4M12.6,18.2L16,12.2L19.4,18.2"
+            android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

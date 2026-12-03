@@ -1,0 +1,47 @@
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: #faf8f7;
+  color: #1a1d24;
+  --enter-time: 500ms;
+  animation: launch-dismiss 350ms ease-in-out calc(var(--enter-time) + 2s) both;
+  --accent-light: #ff6b2b;
+  --accent: #fc4c02;
+  --accent-dark: #dd3800;
+}
+
+.launch-splash-mark {
+  width: 88px;
+  height: 88px;
+  animation: launch-appear var(--enter-time) cubic-bezier(.22,.61,.36,1) both;
+}
+
+.launch-splash-mark svg path {
+  transform-origin: 16px 16px;
+  transform: scale(.8);
+}
+
+.launch-splash-name {
+  position: absolute;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  font-size: 19px;
+  font-weight: 700;
+}
+
+@keyframes launch-appear {
+  from { opacity: 0; transform: scale(.93); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes launch-dismiss {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-splash { --enter-time: 0ms; animation-duration: 1ms; }
+  .launch-splash-mark { animation: none; }
+}

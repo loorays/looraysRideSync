@@ -1,0 +1,4 @@
+<resources>
+    <color name="ridesync_orange">#FC4C02</color>
+    <item name="ridesync_logo" type="mipmap">@drawable/ridesync_mark</item>
+</resources>
