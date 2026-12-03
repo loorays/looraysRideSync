@@ -4,7 +4,7 @@ import { InteractiveGpsMap } from '@/src/components/InteractiveGpsMap';
 import { RideTelemetryCharts } from '@/src/components/RideTelemetryCharts';
 import type { Language, Translations } from '@/src/i18n/translations';
 import { triggerRawFitDownload } from '@/src/services/storage/fitFileStore';
-import type { RideRecord } from '@/src/types/ride';
+import type { GpsPoint, RideRecord } from '@/src/types/ride';
 import {
   formatCadence,
   formatDeviceName,
@@ -18,6 +18,586 @@ import {
   formatTimeOnly,
 } from '@/src/utils/format';
 import { useRideLocation } from '@/src/utils/geocode';
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function triggerPngDownload(dataUrl: string, fileName: string) {
+  const anchor = document.createElement('a');
+  anchor.href = dataUrl;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+function extractPosterGpsPoints(raw: GpsPoint[]): GpsPoint[] {
+  return raw.filter(
+    (pt) =>
+      Number.isFinite(pt.lat) &&
+      Number.isFinite(pt.lng) &&
+      (Math.abs(pt.lat) > 0.0001 || Math.abs(pt.lng) > 0.0001)
+  );
+}
+
+type PosterStyle = 'track_top' | 'stats_top';
+
+const POSTER_STYLE_STORAGE_KEY = 'ridesync_poster_style_v1';
+
+type PosterMetricKey =
+  | 'dist'
+  | 'time'
+  | 'speed'
+  | 'ascent'
+  | 'cal'
+  | 'hr'
+  | 'maxspd'
+  | 'cadence'
+  | 'temp'
+  | 'descent'
+  | 'elapsed'
+  | 'maxhr'
+  | 'power'
+  | 'maxpwr'
+  | 'np';
+
+const DEFAULT_POSTER_METRIC_KEYS: PosterMetricKey[] = ['dist', 'time', 'speed'];
+
+const POSTER_METRICS_STORAGE_KEY = 'ridesync_poster_metrics_v2';
+
+interface TelemetryCell {
+  key: PosterMetricKey;
+  label: string;
+  valueText: string;
+  isEmpty: boolean;
+}
+
+function formatPosterAthleticDuration(secVal: number | null | undefined): {
+  valueText: string;
+  isEmpty: boolean;
+} {
+  if (secVal === null || secVal === undefined || Number.isNaN(secVal)) {
+    return { valueText: '—', isEmpty: true };
+  }
+  const totalSec = Math.max(0, Math.round(secVal));
+  if (totalSec >= 3600) {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    return { valueText: `${h}h ${m}m`, isEmpty: false };
+  }
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return { valueText: `${m}m ${s}s`, isEmpty: false };
+}
+
+function formatPosterMetricValue(formatted: string): {
+  valueText: string;
+  isEmpty: boolean;
+} {
+  if (!formatted || formatted === '—') return { valueText: '—', isEmpty: true };
+  return { valueText: formatted, isEmpty: false };
+}
+
+function buildPosterMetricCatalog(ride: RideRecord, lang: Language): TelemetryCell[] {
+  const p = ride.parsedData;
+  const calText =
+    p?.totalCalories !== null && p?.totalCalories !== undefined
+      ? `${Math.round(p.totalCalories)} kcal`
+      : '—';
+  const tempText =
+    p?.avgTemperatureC !== null && p?.avgTemperatureC !== undefined && Number.isFinite(p.avgTemperatureC)
+      ? `${p.avgTemperatureC.toFixed(1)} °C`
+      : '—';
+
+  return [
+    {
+      key: 'dist',
+      label: lang === 'zh' ? '距离' : 'Distance',
+      ...formatPosterMetricValue(formatDistanceKm(ride.distanceMeters)),
+    },
+    {
+      key: 'time',
+      label: lang === 'zh' ? '时间' : 'Time',
+      ...formatPosterAthleticDuration(ride.movingTimeSeconds),
+    },
+    {
+      key: 'speed',
+      label: lang === 'zh' ? '均速' : 'Avg Speed',
+      ...formatPosterMetricValue(formatSpeedKmh(p?.avgSpeedMps)),
+    },
+    {
+      key: 'ascent',
+      label: lang === 'zh' ? '爬升' : 'Elev Gain',
+      ...formatPosterMetricValue(formatElevation(p?.totalAscentMeters)),
+    },
+    {
+      key: 'cal',
+      label: lang === 'zh' ? '热量' : 'Calories',
+      ...formatPosterMetricValue(calText),
+    },
+    {
+      key: 'hr',
+      label: lang === 'zh' ? '平均心率' : 'Avg HR',
+      ...formatPosterMetricValue(formatHeartRate(p?.avgHeartRate)),
+    },
+    {
+      key: 'maxspd',
+      label: lang === 'zh' ? '极速' : 'Max Speed',
+      ...formatPosterMetricValue(formatSpeedKmh(p?.maxSpeedMps)),
+    },
+    {
+      key: 'cadence',
+      label: lang === 'zh' ? '平均踏频' : 'Avg Cadence',
+      ...formatPosterMetricValue(formatCadence(p?.avgCadence)),
+    },
+    {
+      key: 'temp',
+      label: lang === 'zh' ? '气温' : 'Avg Temp',
+      ...formatPosterMetricValue(tempText),
+    },
+    {
+      key: 'descent',
+      label: lang === 'zh' ? '下降' : 'Descent',
+      ...formatPosterMetricValue(formatElevation(p?.totalDescentMeters)),
+    },
+    {
+      key: 'elapsed',
+      label: lang === 'zh' ? '总耗时' : 'Elapsed',
+      ...formatPosterAthleticDuration(p?.elapsedTimeSeconds),
+    },
+    {
+      key: 'maxhr',
+      label: lang === 'zh' ? '峰值心率' : 'Max HR',
+      ...formatPosterMetricValue(formatHeartRate(p?.maxHeartRate)),
+    },
+    {
+      key: 'power',
+      label: lang === 'zh' ? '平均功率' : 'Avg Power',
+      ...formatPosterMetricValue(formatPower(p?.avgPower)),
+    },
+    {
+      key: 'maxpwr',
+      label: lang === 'zh' ? '峰值功率' : 'Max Power',
+      ...formatPosterMetricValue(formatPower(p?.maxPower)),
+    },
+    {
+      key: 'np',
+      label: lang === 'zh' ? '标准化功率' : 'NP',
+      ...formatPosterMetricValue(formatPower(p?.normalizedPower)),
+    },
+  ];
+}
+
+function loadSavedPosterStyle(): PosterStyle {
+  if (typeof window === 'undefined') return 'track_top';
+  try {
+    const raw = window.localStorage.getItem(POSTER_STYLE_STORAGE_KEY);
+    if (raw === 'stats_top' || raw === 'track_top') return raw;
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'track_top';
+}
+
+function loadSavedPosterMetricKeys(): PosterMetricKey[] {
+  if (typeof window === 'undefined') return DEFAULT_POSTER_METRIC_KEYS;
+  try {
+    const raw = window.localStorage.getItem(POSTER_METRICS_STORAGE_KEY);
+    if (!raw) return DEFAULT_POSTER_METRIC_KEYS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const validSet = new Set<PosterMetricKey>([
+        'dist',
+        'time',
+        'speed',
+        'ascent',
+        'cal',
+        'hr',
+        'maxspd',
+        'cadence',
+        'temp',
+        'descent',
+        'elapsed',
+        'maxhr',
+        'power',
+        'maxpwr',
+        'np',
+      ]);
+      const filtered = parsed.filter(
+        (k): k is PosterMetricKey => typeof k === 'string' && validSet.has(k as PosterMetricKey)
+      );
+      return filtered.length > 0 ? filtered : DEFAULT_POSTER_METRIC_KEYS;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return DEFAULT_POSTER_METRIC_KEYS;
+}
+
+function drawCleanThemeTrack(
+  ctx: CanvasRenderingContext2D,
+  gpsPts: GpsPoint[],
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  strokeColor: string,
+  lineWidth: number,
+  noGpsLabel: string
+) {
+  if (gpsPts.length < 2) {
+    ctx.save();
+    ctx.fillStyle = '#64748B';
+    ctx.font = '600 22px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(noGpsLabel, boxX + boxW / 2, boxY + boxH / 2);
+    ctx.restore();
+    return;
+  }
+
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  for (const pt of gpsPts) {
+    if (pt.lat < minLat) minLat = pt.lat;
+    if (pt.lat > maxLat) maxLat = pt.lat;
+    if (pt.lng < minLng) minLng = pt.lng;
+    if (pt.lng > maxLng) maxLng = pt.lng;
+  }
+
+  const midLatRad = (((minLat + maxLat) / 2) * Math.PI) / 180;
+  const cosLat = Math.max(0.15, Math.cos(midLatRad));
+  const spanX = Math.max(1e-6, (maxLng - minLng) * cosLat);
+  const spanY = Math.max(1e-6, maxLat - minLat);
+
+  const scale = Math.min(boxW / spanX, boxH / spanY);
+  const drawnW = spanX * scale;
+  const drawnH = spanY * scale;
+  const offsetX = boxX + (boxW - drawnW) / 2;
+  const offsetY = boxY + (boxH - drawnH) / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  gpsPts.forEach((pt, idx) => {
+    const x = offsetX + (pt.lng - minLng) * cosLat * scale;
+    const y = offsetY + (maxLat - pt.lat) * scale;
+    if (idx === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBrandLockup(
+  ctx: CanvasRenderingContext2D,
+  brandText: string,
+  centerX: number,
+  centerY: number,
+  logoSize: number,
+  fontSize: number,
+  maxTotalWidth: number,
+  accentLight: string,
+  accentHex: string,
+  accentDark: string
+) {
+  ctx.save();
+  ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif`;
+  const gap = Math.round(logoSize * 0.34);
+  const maxTextW = Math.max(120, maxTotalWidth - logoSize - gap);
+  const rawTextW = ctx.measureText(brandText).width;
+  const textW = Math.min(rawTextW, maxTextW);
+  const totalW = logoSize + gap + textW;
+  const startX = centerX - totalW / 2;
+  const logoTopY = centerY - logoSize / 2;
+
+  // App Logo badge matching AppLogo.tsx
+  ctx.save();
+  ctx.translate(startX, logoTopY);
+  ctx.scale(logoSize / 32, logoSize / 32);
+  const logoGrad = ctx.createLinearGradient(0, 0, 32, 32);
+  logoGrad.addColorStop(0, accentLight);
+  logoGrad.addColorStop(0.5, accentHex);
+  logoGrad.addColorStop(1, accentDark);
+  drawRoundedRect(ctx, 0, 0, 32, 32, 8.5);
+  ctx.fillStyle = logoGrad;
+  ctx.fill();
+
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D('M23.2 14.4A7.6 7.6 0 1 0 21.4 21.4'));
+  ctx.stroke(new Path2D('M12.6 18.2L16 12.2L19.4 18.2'));
+  ctx.restore();
+
+  // Normal-cased app name next to the logo
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(brandText, startX + logoSize + gap, centerY + 1, maxTextW);
+  ctx.restore();
+}
+
+function drawMinimalBikeIcon(ctx: CanvasRenderingContext2D, centerX: number, centerY: number) {
+  ctx.save();
+  ctx.translate(centerX, centerY);
+  ctx.scale(1.18, 1.18);
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Rear wheel
+  ctx.beginPath();
+  ctx.arc(-23, 9, 12.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Front wheel
+  ctx.beginPath();
+  ctx.arc(23, 9, 12.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Frame triangle & stays
+  ctx.beginPath();
+  ctx.moveTo(-23, 9);
+  ctx.lineTo(-2, 9);
+  ctx.lineTo(13, -10);
+  ctx.lineTo(-11, -10);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Seat tube + saddle
+  ctx.beginPath();
+  ctx.moveTo(-2, 9);
+  ctx.lineTo(-13, -15);
+  ctx.moveTo(-19, -15);
+  ctx.lineTo(-8, -15);
+  ctx.stroke();
+
+  // Fork & drop handlebar
+  ctx.beginPath();
+  ctx.moveTo(13, -10);
+  ctx.lineTo(23, 9);
+  ctx.moveTo(13, -10);
+  ctx.lineTo(15, -16);
+  ctx.lineTo(22, -16);
+  ctx.bezierCurveTo(28, -16, 28, -6, 21, -6);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function renderSingleRidePosterDataUrl(params: {
+  ride: RideRecord;
+  lang: Language;
+  style: PosterStyle;
+  selectedKeys: PosterMetricKey[];
+  brandText: string;
+  noGpsLabel: string;
+}): string | null {
+  const { ride, lang, style, selectedKeys, brandText, noGpsLabel } = params;
+
+  const rootStyle = getComputedStyle(document.documentElement);
+  const accentHex = rootStyle.getPropertyValue('--accent').trim() || '#FC4C02';
+  const accentLight = rootStyle.getPropertyValue('--accent-light').trim() || accentHex;
+  const accentDark = rootStyle.getPropertyValue('--accent-dark').trim() || accentHex;
+  const p = ride.parsedData;
+  const gpsPts = extractPosterGpsPoints(p?.gpsTrack ?? []);
+
+  const catalog = buildPosterMetricCatalog(ride, lang);
+  const catalogMap = new Map(catalog.map((c) => [c.key, c]));
+  const orderedSelected = selectedKeys
+    .map((k) => catalogMap.get(k))
+    .filter((c): c is TelemetryCell => Boolean(c));
+  const chosenCells =
+    orderedSelected.length > 0 ? orderedSelected : catalog.slice(0, 3);
+
+  // Exact 9:16 mobile portrait aspect ratio (900 x 1600 logical, 1800 x 3200 output)
+  const posterWidth = 900;
+  const posterHeight = 1600;
+  const dpr = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = posterWidth * dpr;
+  canvas.height = posterHeight * dpr;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.scale(dpr, dpr);
+
+  // Solid pure black background matching both reference styles
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, posterWidth, posterHeight);
+
+  if (style === 'track_top') {
+    // Style 1: Large theme-colored track at top -> Logo + Brand name -> Horizontal metric row -> Bike icon
+    const rows: TelemetryCell[][] = [];
+    for (let i = 0; i < chosenCells.length; i += 3) {
+      rows.push(chosenCells.slice(i, i + 3));
+    }
+    const extraRows = Math.max(0, rows.length - 1);
+    const rowPitch = 112;
+    const trackBoxH = Math.max(540, 860 - extraRows * rowPitch);
+
+    drawCleanThemeTrack(
+      ctx,
+      gpsPts,
+      92,
+      110,
+      posterWidth - 184,
+      trackBoxH,
+      accentHex,
+      13,
+      noGpsLabel
+    );
+
+    const brandY = 1055 - extraRows * 55;
+    drawBrandLockup(
+      ctx,
+      brandText,
+      posterWidth / 2,
+      brandY,
+      44,
+      38,
+      posterWidth - 120,
+      accentLight,
+      accentHex,
+      accentDark
+    );
+
+    const metricsStartY = brandY + 78;
+    const horizontalPad = 56;
+    rows.forEach((rowCells, rIdx) => {
+      const ry = metricsStartY + rIdx * rowPitch;
+      const colW = (posterWidth - horizontalPad * 2) / rowCells.length;
+      rowCells.forEach((cell, cIdx) => {
+        const cx = horizontalPad + cIdx * colW + colW / 2;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+
+        ctx.fillStyle = '#D4D4D8';
+        ctx.font = '600 22px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+        ctx.fillText(cell.label, cx, ry, colW - 20);
+
+        ctx.fillStyle = cell.isEmpty ? '#64748B' : '#FFFFFF';
+        ctx.font = '800 44px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+        ctx.fillText(cell.valueText, cx, ry + 36, colW - 20);
+        ctx.restore();
+      });
+    });
+
+    const bikeCenterY = Math.min(1485, metricsStartY + rows.length * rowPitch + 54);
+    drawMinimalBikeIcon(ctx, posterWidth / 2, bikeCenterY);
+  } else {
+    // Style 2: Vertically stacked centered metrics at top -> Compact theme-colored track -> Logo + Brand name at bottom
+    const useTwoCols = chosenCells.length > 4;
+    const topZoneTop = 165;
+    const topZoneBottom = 790;
+    const topZoneH = topZoneBottom - topZoneTop;
+
+    if (!useTwoCols) {
+      const count = chosenCells.length;
+      const pitch = count <= 3 ? 190 : Math.floor(topZoneH / count);
+      const totalH = (count - 1) * pitch + 104;
+      const startY = topZoneTop + Math.max(0, (topZoneH - totalH) / 2);
+
+      chosenCells.forEach((cell, idx) => {
+        const cy = startY + idx * pitch;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+
+        ctx.fillStyle = '#D4D4D8';
+        ctx.font = '600 25px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+        ctx.fillText(cell.label, posterWidth / 2, cy, posterWidth - 120);
+
+        ctx.fillStyle = cell.isEmpty ? '#64748B' : '#FFFFFF';
+        ctx.font = '800 62px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+        ctx.fillText(cell.valueText, posterWidth / 2, cy + 40, posterWidth - 120);
+        ctx.restore();
+      });
+    } else {
+      const cols = 2;
+      const numRows = Math.ceil(chosenCells.length / cols);
+      const pitch = Math.min(148, Math.floor(topZoneH / numRows));
+      const totalH = (numRows - 1) * pitch + 92;
+      const startY = topZoneTop + Math.max(0, (topZoneH - totalH) / 2);
+      const padX = 72;
+      const colW = (posterWidth - padX * 2) / cols;
+
+      chosenCells.forEach((cell, idx) => {
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
+        const cx = padX + c * colW + colW / 2;
+        const cy = startY + r * pitch;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+
+        ctx.fillStyle = '#D4D4D8';
+        ctx.font = '600 22px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+        ctx.fillText(cell.label, cx, cy, colW - 24);
+
+        ctx.fillStyle = cell.isEmpty ? '#64748B' : '#FFFFFF';
+        ctx.font = '800 46px "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif';
+        ctx.fillText(cell.valueText, cx, cy + 34, colW - 24);
+        ctx.restore();
+      });
+    }
+
+    drawCleanThemeTrack(
+      ctx,
+      gpsPts,
+      210,
+      835,
+      posterWidth - 420,
+      400,
+      accentHex,
+      10.5,
+      noGpsLabel
+    );
+
+    drawBrandLockup(
+      ctx,
+      brandText,
+      posterWidth / 2,
+      1385,
+      42,
+      36,
+      posterWidth - 120,
+      accentLight,
+      accentHex,
+      accentDark
+    );
+  }
+
+  return canvas.toDataURL('image/png');
+}
 
 interface RideDetailSheetProps {
   ride: RideRecord | null;
@@ -40,9 +620,20 @@ export function RideDetailSheet({
   const [activeTrackIndex, setActiveTrackIndex] = useState(() =>
     Math.max(0, gpsTrack.length - 1)
   );
+  const [posterStyle, setPosterStyle] = useState<PosterStyle>(() => loadSavedPosterStyle());
+  const [selectedMetricKeys, setSelectedMetricKeys] = useState<PosterMetricKey[]>(() =>
+    loadSavedPosterMetricKeys()
+  );
+  const [showMetricPicker, setShowMetricPicker] = useState(false);
+  const [posterPreview, setPosterPreview] = useState<{
+    dataUrl: string;
+    fileName: string;
+  } | null>(null);
 
   useEffect(() => {
     setActiveTrackIndex(Math.max(0, (ride?.parsedData?.gpsTrack?.length ?? 1) - 1));
+    setPosterPreview(null);
+    setShowMetricPicker(false);
   }, [ride?.id, ride?.parsedData?.gpsTrack?.length]);
 
   const {
@@ -55,7 +646,7 @@ export function RideDetailSheet({
 
   if (!ride) return null;
   const p = ride.parsedData;
-  const deviceLabel = formatDeviceName(p?.manufacturer);
+  const deviceLabel = formatDeviceName(p?.manufacturer, p?.productName, lang);
 
   const rawMetricCells = [
     { label: t.detail.distance, value: formatDistanceKm(ride.distanceMeters) },
@@ -105,6 +696,84 @@ export function RideDetailSheet({
     ...rawMetricCells.filter((c) => c.value === '—'),
   ];
 
+  const metricCatalog = buildPosterMetricCatalog(ride, lang);
+
+  const generateRidePoster = (keys: PosterMetricKey[], style: PosterStyle) => {
+    const dataUrl = renderSingleRidePosterDataUrl({
+      ride,
+      lang,
+      style,
+      selectedKeys: keys,
+      brandText: t.appName,
+      noGpsLabel: t.detail.noGps,
+    });
+    if (!dataUrl) return;
+    const safeName = ride.fileName.replace(/\.fit$/i, '');
+    setPosterPreview({
+      dataUrl,
+      fileName: `ridesync-${safeName}-${style}.png`,
+    });
+  };
+
+  const applyPosterStyle = (nextStyle: PosterStyle) => {
+    setPosterStyle(nextStyle);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(POSTER_STYLE_STORAGE_KEY, nextStyle);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    if (posterPreview) {
+      generateRidePoster(selectedMetricKeys, nextStyle);
+    }
+  };
+
+  const applyMetricKeys = (nextKeys: PosterMetricKey[]) => {
+    setSelectedMetricKeys(nextKeys);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(POSTER_METRICS_STORAGE_KEY, JSON.stringify(nextKeys));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    if (posterPreview) {
+      generateRidePoster(nextKeys, posterStyle);
+    }
+  };
+
+  const toggleMetricKey = (key: PosterMetricKey) => {
+    const exists = selectedMetricKeys.includes(key);
+    const next = exists
+      ? selectedMetricKeys.filter((k) => k !== key)
+      : [...selectedMetricKeys, key];
+    applyMetricKeys(next);
+  };
+
+  const handleSaveRidePoster = () => {
+    generateRidePoster(selectedMetricKeys, posterStyle);
+  };
+
+  const handleSharePoster = async () => {
+    if (!posterPreview) return;
+    try {
+      const res = await fetch(posterPreview.dataUrl);
+      const blob = await res.blob();
+      const file = new File([blob], posterPreview.fileName, { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: formatRideDisplayTitle(ride, lang),
+        });
+        return;
+      }
+    } catch {
+      // Fallback to direct download below
+    }
+    triggerPngDownload(posterPreview.dataUrl, posterPreview.fileName);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end lg:items-center justify-center bg-black/55 backdrop-blur-sm p-0 lg:p-3"
@@ -123,14 +792,19 @@ export function RideDetailSheet({
           </div>
 
           <div className="flex items-start justify-between gap-3 px-3 sm:px-4 pt-2.5 pb-2.5">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h2 className="text-lg font-bold text-[#111827] dark:text-white truncate">
                 {formatRideDisplayTitle(ride, lang)}
               </h2>
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                <span>{formatTimeOnly(ride.rideTime ?? ride.importedAt)}</span>
-                <span>{formatDistanceKm(ride.distanceMeters)}</span>
-                <span className="truncate">{locationDisplayText}</span>
+              <div className="flex flex-nowrap items-center gap-x-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums min-w-0 overflow-hidden">
+                <span className="shrink-0 whitespace-nowrap">
+                  {formatTimeOnly(ride.rideTime ?? ride.importedAt)}
+                </span>
+                <span className="shrink-0 whitespace-nowrap">
+                  {formatDistanceKm(ride.distanceMeters)}
+                </span>
+                <span className="shrink-0 whitespace-nowrap">{deviceLabel}</span>
+                <span className="min-w-0 flex-1 truncate">{locationDisplayText}</span>
               </div>
             </div>
 
@@ -138,7 +812,7 @@ export function RideDetailSheet({
               type="button"
               onClick={onClose}
               aria-label={t.detail.close}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             >
               <AppIcon name="close" className="text-[22px]" />
             </button>
@@ -147,18 +821,20 @@ export function RideDetailSheet({
 
         <div className="px-3 py-3 sm:py-4 space-y-4">
           {/* Unified Showcase Map + Extended 4x4 Telemetry Card */}
-          <section className="rounded-[26px] overflow-hidden bg-white opacity-100 border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.07)] flex flex-col">
-            <div className="px-4 sm:px-5 pt-4 pb-3 bg-white opacity-100 flex items-center justify-between gap-3">
+          <section className="rounded-[26px] overflow-hidden bg-white dark:bg-[#14181F] opacity-100 border border-black/[0.06] dark:border-slate-800/90 shadow-[0_8px_28px_rgba(15,23,42,0.07)] dark:shadow-none flex flex-col">
+            <div className="px-4 sm:px-5 pt-4 pb-3 bg-white dark:bg-[#14181F] opacity-100 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <h3 className="text-base font-bold text-[#111827] leading-snug">
+                <h3 className="text-base font-bold text-[#111827] dark:text-white leading-snug">
                   {t.detail.gpsTitle}
                 </h3>
               </div>
-              {p?.sport && (
-                <span className="px-3 py-1 rounded-full bg-[var(--accent-tint)] border border-[rgb(var(--accent-rgb)/0.4)] text-[11px] font-semibold text-[var(--accent)] shrink-0">
-                  {p.sport}
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={handleSaveRidePoster}
+                className="px-3.5 py-1.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-semibold inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <span>{t.activities.tracksSavePoster}</span>
+              </button>
             </div>
 
             <InteractiveGpsMap
@@ -340,6 +1016,151 @@ export function RideDetailSheet({
           </div>
         </div>
       </div>
+
+      {posterPreview && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPosterPreview(null);
+          }}
+        >
+          <div
+            className="w-full max-w-[360px] sm:max-w-[390px] max-h-[92vh] flex flex-col rounded-[28px] bg-white dark:bg-[#14181F] shadow-2xl p-4 sm:p-5 gap-3.5 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Minimalist top bar: clean segmented style switch + close */}
+            <div className="flex items-center justify-between gap-2.5 shrink-0">
+              <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => applyPosterStyle('track_top')}
+                  aria-pressed={posterStyle === 'track_top'}
+                  className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    posterStyle === 'track_top'
+                      ? 'bg-white dark:bg-[#14181F] text-[#111827] dark:text-white shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-white'
+                  }`}
+                >
+                  {lang === 'zh' ? '风格一' : 'Style 1'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPosterStyle('stats_top')}
+                  aria-pressed={posterStyle === 'stats_top'}
+                  className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    posterStyle === 'stats_top'
+                      ? 'bg-white dark:bg-[#14181F] text-[#111827] dark:text-white shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-white'
+                  }`}
+                >
+                  {lang === 'zh' ? '风格二' : 'Style 2'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPosterPreview(null)}
+                aria-label={t.activities.tracksPosterClose}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+              >
+                <AppIcon name="close" className="text-[20px]" />
+              </button>
+            </div>
+
+            {/* Clean floating 9:16 poster preview */}
+            <div className="flex items-center justify-center shrink-0">
+              <img
+                src={posterPreview.dataUrl}
+                alt={formatRideDisplayTitle(ride, lang)}
+                className={`${
+                  showMetricPicker ? 'max-h-[42vh]' : 'max-h-[56vh]'
+                } w-auto mx-auto rounded-2xl object-contain shadow-[0_12px_32px_rgba(0,0,0,0.22)] transition-all`}
+              />
+            </div>
+
+            {/* Subtle single-line metric summary toggle */}
+            <div className="shrink-0">
+              <div className="flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowMetricPicker((v) => !v)}
+                  className="px-3 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <span className="truncate max-w-[230px]">
+                    {metricCatalog
+                      .filter((c) => selectedMetricKeys.includes(c.key))
+                      .map((c) => c.label)
+                      .join(' · ') || (lang === 'zh' ? '距离 · 时间 · 均速' : 'Distance · Time · Speed')}
+                  </span>
+                  <AppIcon
+                    name={showMetricPicker ? 'expand_less' : 'tune'}
+                    className="text-[14px] shrink-0"
+                  />
+                </button>
+              </div>
+
+              {showMetricPicker && (
+                <div className="mt-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 max-h-[120px] overflow-y-auto no-scrollbar space-y-2">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                      {lang === 'zh' ? '选择显示数据' : 'Metrics'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyMetricKeys(DEFAULT_POSTER_METRIC_KEYS)}
+                      className="text-[11px] font-medium text-[var(--accent)] hover:opacity-80 cursor-pointer"
+                    >
+                      {lang === 'zh' ? '恢复默认' : 'Reset'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {metricCatalog.map((cell) => {
+                      const isActive = selectedMetricKeys.includes(cell.key);
+                      return (
+                        <button
+                          key={cell.key}
+                          type="button"
+                          onClick={() => toggleMetricKey(cell.key)}
+                          aria-pressed={isActive}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            isActive
+                              ? 'bg-[var(--accent)] text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {cell.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Clean minimalist action buttons */}
+            <div className="grid grid-cols-2 gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => triggerPngDownload(posterPreview.dataUrl, posterPreview.fileName)}
+                className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <AppIcon name="download" className="text-[17px]" />
+                <span>{t.activities.tracksPosterDownload}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleSharePoster()}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <AppIcon name="share" className="text-[17px]" />
+                <span>{t.activities.tracksPosterShare}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

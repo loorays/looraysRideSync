@@ -312,7 +312,7 @@ export function SettingsPage({
       <p className="pt-2 pb-2 text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
         由loorays创作，开源项目，制作不易，
         <br />
-        如对你有所帮助，请给个star⭐
+        如对你有所帮助，请给一个免费的star⭐
       </p>
     </div>
   );

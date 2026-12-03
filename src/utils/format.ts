@@ -146,9 +146,38 @@ export function isUploadPending(status: UploadStatus): boolean {
   return status !== 'user_confirmed_upload';
 }
 
-export function formatDeviceName(manufacturer: string | null | undefined): string {
-  if (!manufacturer || /magene|onelap|development|device #/i.test(manufacturer)) {
-    return 'Magene C506 SE';
+export function formatDeviceName(
+  _manufacturer?: string | null,
+  _productNameOrLang?: string | null,
+  _langArg?: 'zh' | 'en'
+): string {
+  return 'Magene C506SE';
+}
+
+export function formatSportName(
+  sport: string | null | undefined,
+  lang: 'zh' | 'en' = 'zh'
+): string {
+  if (!sport) return '';
+  if (lang === 'en') return sport;
+  const lower = sport.trim().toLowerCase();
+  switch (lower) {
+    case 'cycling':
+      return '骑行';
+    case 'running':
+      return '跑步';
+    case 'swimming':
+      return '游泳';
+    case 'walking':
+      return '步行';
+    case 'hiking':
+      return '徒步';
+    case 'generic':
+      return '运动';
+    default:
+      if (/^sport\s+(\d+)$/i.test(lower)) {
+        return sport.replace(/^sport\s+/i, '运动 #');
+      }
+      return sport;
   }
-  return manufacturer;
 }

@@ -30,6 +30,34 @@ const BASE_TYPE_INVALID: Record<number, number> = {
   0x0d: 0xff, // byte
 };
 
+const utf8Decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+
+function readStringValue(
+  view: DataView,
+  offset: number,
+  size: number
+): string | null {
+  if (offset < 0 || size <= 0 || offset + size > view.byteLength) return null;
+  let end = 0;
+  while (end < size) {
+    const b = view.getUint8(offset + end);
+    if (b === 0x00 || b === 0xff) break;
+    end += 1;
+  }
+  if (end === 0) return null;
+  const slice = new Uint8Array(view.buffer, view.byteOffset + offset, end);
+  let text = '';
+  if (utf8Decoder) {
+    text = utf8Decoder.decode(slice);
+  } else {
+    for (let i = 0; i < slice.length; i++) {
+      text += String.fromCharCode(slice[i]);
+    }
+  }
+  const cleaned = text.replace(/\0/g, '').trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 function readScalarValue(
   view: DataView,
   offset: number,
@@ -100,18 +128,74 @@ function mapManufacturer(id: number | null): string | null {
   const map: Record<number, string> = {
     1: 'Garmin',
     15: 'Dynastream',
+    23: 'Suunto',
     32: 'Wahoo Fitness',
-    76: 'Magene C506 SE',
-    89: 'Bryton',
+    33: 'Wahoo Fitness',
+    69: 'Stages Cycling',
+    70: 'Sigma',
+    76: 'Magene',
+    89: 'Tacx',
     95: 'Strava',
-    107: 'Magene C506 SE',
-    255: 'Magene C506 SE',
+    107: 'Magene',
+    115: 'iGPSPORT',
+    123: 'Polar',
+    132: 'Cycplus',
+    135: 'CooSpo',
+    255: 'Development',
     267: 'Bryton',
-    281: 'Magene C506 SE',
+    281: 'Magene',
+    289: 'Hammerhead',
     290: 'iGPSPORT',
+    294: 'Coros',
     295: 'XOSS',
   };
   return map[id] ?? `Device #${id}`;
+}
+
+const GARMIN_PRODUCT_MAP: Record<number, string> = {
+  1169: 'Edge 800',
+  1325: 'Edge 200',
+  1561: 'Edge 510',
+  1567: 'Edge 810',
+  1736: 'Edge Touring',
+  1836: 'Edge 1000',
+  2067: 'Edge 520',
+  2147: 'Edge 25',
+  2204: 'Edge Explore 1000',
+  2530: 'Edge 820',
+  2531: 'Edge Explore 820',
+  2713: 'Edge 1030',
+  2909: 'Edge 130',
+  3011: 'Edge Explore',
+  3095: 'Edge 1030 Bontrager',
+  3112: 'Edge 520 Plus',
+  3121: 'Edge 530',
+  3122: 'Edge 830',
+  3558: 'Edge 130 Plus',
+  3570: 'Edge 1030 Plus',
+  3843: 'Edge 1040',
+  4061: 'Edge 540',
+  4062: 'Edge 840',
+  4169: 'Edge Explore 2',
+  4440: 'Edge 1050',
+};
+
+const MAGENE_PRODUCT_MAP: Record<number, string> = {
+  1024: 'C506 SE',
+};
+
+function mapProduct(manufacturerId: number | null, productId: number | null): string | null {
+  if (productId === null) return null;
+  if (manufacturerId === 1 && GARMIN_PRODUCT_MAP[productId]) {
+    return GARMIN_PRODUCT_MAP[productId];
+  }
+  if (
+    (manufacturerId === 76 || manufacturerId === 107 || manufacturerId === 281) &&
+    MAGENE_PRODUCT_MAP[productId]
+  ) {
+    return MAGENE_PRODUCT_MAP[productId];
+  }
+  return `#${productId}`;
 }
 
 function mapSport(sportId: number | null): string | null {
@@ -145,8 +229,11 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
   const totalBytes = buffer.byteLength;
   let fileOffset = 0;
 
+  let manufacturerId: number | null = null;
+  let productId: number | null = null;
   let manufacturer: string | null = null;
   let productName: string | null = null;
+  let deviceInfoProductText: string | null = null;
   let timeCreatedIso: string | null = null;
   let sport: string | null = null;
 
@@ -211,7 +298,7 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
         const result = decodeDataMessage(view, cursor, dataEnd, def, lastTimestamp);
         if (!result) break;
         cursor = result.nextOffset;
-        consumeMessage(def.globalMsgNum, result.fields);
+        consumeMessage(def.globalMsgNum, result.fields, result.strFields);
       } else {
         const isDefinition = (recordHeader & 0x40) !== 0;
         const hasDevData = (recordHeader & 0x20) !== 0;
@@ -273,7 +360,7 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
           if (typeof ts === 'number') {
             lastTimestamp = ts;
           }
-          consumeMessage(def.globalMsgNum, result.fields);
+          consumeMessage(def.globalMsgNum, result.fields, result.strFields);
         }
       }
 
@@ -291,36 +378,83 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
     limit: number,
     def: LocalMsgDef,
     compressedTs: number | null
-  ): { nextOffset: number; fields: Map<number, number> } | null {
+  ): { nextOffset: number; fields: Map<number, number>; strFields: Map<number, string> } | null {
     let offset = startOffset;
     const fields = new Map<number, number>();
+    const strFields = new Map<number, string>();
+    const wantsStrings =
+      def.globalMsgNum === 0 || def.globalMsgNum === 23 || def.globalMsgNum === 12;
+
     if (compressedTs !== null) {
       fields.set(253, compressedTs);
     }
 
     for (const f of def.fields) {
       if (offset + f.size > limit) return null;
-      const val = readScalarValue(dv, offset, f.size, f.baseType, def.littleEndian);
-      if (val !== null) {
-        fields.set(f.num, val);
+      if (wantsStrings && (f.baseType & 0x1f) === 0x07) {
+        const strVal = readStringValue(dv, offset, f.size);
+        if (strVal !== null) {
+          strFields.set(f.num, strVal);
+        }
+      } else {
+        const val = readScalarValue(dv, offset, f.size, f.baseType, def.littleEndian);
+        if (val !== null) {
+          fields.set(f.num, val);
+        }
       }
       offset += f.size;
     }
 
     offset += def.devFieldsSize;
     if (offset > limit) return null;
-    return { nextOffset: offset, fields };
+    return { nextOffset: offset, fields, strFields };
   }
 
-  function consumeMessage(globalMsgNum: number, fields: Map<number, number>): void {
+  function consumeMessage(
+    globalMsgNum: number,
+    fields: Map<number, number>,
+    strFields: Map<number, string>
+  ): void {
     // 0: file_id
     if (globalMsgNum === 0) {
       const mfg = fields.get(1) ?? null;
       const prod = fields.get(2) ?? null;
       const tc = fields.get(4) ?? null;
-      if (mfg !== null) manufacturer = mapManufacturer(mfg);
-      if (prod !== null) productName = `#${prod}`;
+      const prodStr = strFields.get(8) ?? null;
+      if (mfg !== null) manufacturerId = mfg;
+      if (prod !== null) productId = prod;
+      if (prodStr && !deviceInfoProductText) deviceInfoProductText = prodStr;
       if (tc !== null && !timeCreatedIso) timeCreatedIso = fitTimestampToIso(tc);
+      return;
+    }
+
+    // 23: device_info (only primary device_index === 0 represents the bike computer itself)
+    if (globalMsgNum === 23) {
+      const devIndex = fields.get(0);
+      const devType = fields.get(1);
+      const isPrimary = devIndex === 0 || (devIndex === undefined && (devType === undefined || devType === 0));
+      if (!isPrimary) return;
+
+      const mfg = fields.get(2) ?? null;
+      const prod = fields.get(4) ?? null;
+      const prodStr = strFields.get(27) ?? strFields.get(25) ?? null;
+
+      if (mfg !== null && manufacturerId === null) manufacturerId = mfg;
+      if (prod !== null && productId === null) productId = prod;
+      if (prodStr) deviceInfoProductText = prodStr;
+      return;
+    }
+
+    // 12: sport (fallback if session lacked sport enum)
+    if (globalMsgNum === 12) {
+      if (!sport) {
+        const sp = fields.get(0) ?? null;
+        if (sp !== null) sport = mapSport(sp);
+        else {
+          const spName = strFields.get(3);
+          if (spName) sport = spName;
+        }
+      }
       return;
     }
 
@@ -577,6 +711,9 @@ export function parseFitBuffer(buffer: ArrayBuffer): ParsedFitData {
     (distanceMeters !== null && movingTimeSeconds && movingTimeSeconds > 0
       ? distanceMeters / movingTimeSeconds
       : null);
+
+  manufacturer = mapManufacturer(manufacturerId);
+  productName = deviceInfoProductText ?? mapProduct(manufacturerId, productId);
 
   return {
     rideTime: sessionStartIso ?? firstRecordIso ?? timeCreatedIso,

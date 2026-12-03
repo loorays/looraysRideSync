@@ -1454,12 +1454,12 @@ export function InteractiveGpsMap({
 
       {/* Synchronized Scrubber & Telemetry Drawer */}
       {interactive && isShowcase && (
-        <div className="-mt-4 relative z-20 rounded-t-[24px] rounded-b-[26px] bg-[#FFFFFF] pt-2.5 pb-5 px-4 sm:px-5 shadow-[0_-8px_24px_rgba(15,23,42,0.06)]">
+        <div className="-mt-4 relative z-20 rounded-t-[24px] rounded-b-[26px] bg-[#FFFFFF] dark:bg-[#14181F] pt-2.5 pb-5 px-4 sm:px-5 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
           {/* Top Centered Sheet Grab Handle */}
-          <div className="w-9 h-1 rounded-full bg-slate-200 mx-auto mb-3.5" />
+          <div className="w-9 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-3.5" />
 
           {/* Playback + Progress Slider + Percentage */}
-          <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/80">
             <button
               type="button"
               onClick={handleTogglePlay}
@@ -1474,7 +1474,7 @@ export function InteractiveGpsMap({
             </button>
 
             <div className="relative flex-1 h-7 flex items-center">
-              <div className="w-full h-2 rounded-full bg-slate-200/85 overflow-hidden">
+              <div className="w-full h-2 rounded-full bg-slate-200/85 dark:bg-slate-800 overflow-hidden">
                 <div
                   className="h-full bg-[var(--accent)] rounded-full"
                   style={{ width: `${progressPct}%` }}
@@ -1482,7 +1482,7 @@ export function InteractiveGpsMap({
               </div>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-[2.5px] border-[var(--accent)] shadow-sm"
+                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white dark:bg-[#14181F] border-[2.5px] border-[var(--accent)] shadow-sm"
                 style={{ left: `${progressPct}%` }}
               />
               <input
@@ -1742,24 +1742,24 @@ export function InteractiveGpsMap({
                     key={key}
                     className="min-w-0 px-1 flex flex-col items-center justify-start text-center"
                   >
-                    <div className="text-[11px] sm:text-xs font-medium text-[#374151] whitespace-nowrap truncate max-w-full">
+                    <div className="text-[11px] sm:text-xs font-medium text-[#374151] dark:text-slate-400 whitespace-nowrap truncate max-w-full">
                       {label}
                     </div>
 
                     <div className="mt-1.5 tabular-nums leading-none whitespace-nowrap">
                       {isEmpty ? (
-                        <span className="text-[20px] sm:text-[26px] font-extrabold text-slate-300">
+                        <span className="text-[20px] sm:text-[26px] font-extrabold text-slate-300 dark:text-slate-600">
                           —
                         </span>
                       ) : (
-                        <span className="text-[20px] sm:text-[26px] font-extrabold tracking-tight text-[#111827]">
+                        <span className="text-[20px] sm:text-[26px] font-extrabold tracking-tight text-[#111827] dark:text-white">
                           {num}
                         </span>
                       )}
                     </div>
 
                     {unit && (
-                      <div className="mt-1 text-[10px] sm:text-[11px] font-medium text-[#6B7280] leading-none">
+                      <div className="mt-1 text-[10px] sm:text-[11px] font-medium text-[#6B7280] dark:text-slate-400 leading-none">
                         {unit}
                       </div>
                     )}

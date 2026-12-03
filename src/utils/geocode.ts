@@ -8,9 +8,17 @@ export interface RideLocationInfo {
   coordsText: string;
 }
 
-const STORAGE_CACHE_KEY = 'ridesync_geocode_cache_v1';
+const STORAGE_CACHE_KEY = 'ridesync_geocode_cache_v2';
 const geocodeCache = new Map<string, string>();
 const inflightRequests = new Map<string, Promise<string | null>>();
+
+function containsChinese(text: string): boolean {
+  return /[\u4e00-\u9fff]/.test(text);
+}
+
+function isPureChineseLabel(text: string): boolean {
+  return containsChinese(text) && !/[A-Za-z]/.test(text);
+}
 
 // Hydrate positive reverse-geocode cache from localStorage so mobile reloads work instantly even offline
 (() => {
@@ -22,6 +30,7 @@ const inflightRequests = new Map<string, Promise<string | null>>();
     if (parsed && typeof parsed === 'object') {
       for (const [k, v] of Object.entries(parsed)) {
         if (typeof v === 'string' && v.trim()) {
+          if (k.startsWith('zh:') && !containsChinese(v)) continue;
           geocodeCache.set(k, v);
         }
       }
@@ -89,15 +98,19 @@ export function formatCoords(lat: number, lon: number): string {
   return `${Math.abs(lat).toFixed(4)}°${latDir}, ${Math.abs(lon).toFixed(4)}°${lonDir}`;
 }
 
-function dedupeParts(parts: Array<string | undefined | null>): string[] {
-  const result: string[] = [];
+function dedupeParts(parts: Array<string | undefined | null>, lang: Language): string[] {
+  const cleaned: string[] = [];
   for (const raw of parts) {
     const clean = raw?.trim();
     if (!clean) continue;
-    if (result.some((existing) => existing === clean || existing.includes(clean))) continue;
-    result.push(clean);
+    if (cleaned.some((existing) => existing === clean || existing.includes(clean))) continue;
+    cleaned.push(clean);
   }
-  return result;
+  if (lang === 'zh') {
+    const zhOnly = cleaned.filter((p) => containsChinese(p));
+    if (zhOnly.length > 0) return zhOnly;
+  }
+  return cleaned;
 }
 
 async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
@@ -119,7 +132,7 @@ async function queryBigDataCloud(
   const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
     lat.toFixed(5)
   )}&longitude=${encodeURIComponent(lon.toFixed(5))}&localityLanguage=${
-    lang === 'zh' ? 'zh' : 'en'
+    lang === 'zh' ? 'zh-CN' : 'en'
   }`;
   const res = await fetchWithTimeout(bdcUrl, 6500);
   if (!res.ok) return null;
@@ -129,7 +142,7 @@ async function queryBigDataCloud(
     city?: string;
     locality?: string;
   };
-  const parts = dedupeParts([data.principalSubdivision, data.city, data.locality]);
+  const parts = dedupeParts([data.principalSubdivision, data.city, data.locality], lang);
   return parts.length > 0 ? parts.join(sep) : data.countryName?.trim() || null;
 }
 
@@ -137,12 +150,13 @@ async function queryArcGis(
   lat: number,
   lon: number,
   lang: Language,
-  sep: string
+  sep: string,
+  detailed: boolean
 ): Promise<string | null> {
-  // ArcGIS World GeocodeServer supports CORS & langCode=ZH without API key, accessible on mobile networks in China
+  // ArcGIS World GeocodeServer supports CORS & langCode=ZH-CN without API key
   const arcUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?f=json&location=${encodeURIComponent(
     `${lon.toFixed(5)},${lat.toFixed(5)}`
-  )}&langCode=${lang === 'zh' ? 'ZH' : 'EN'}`;
+  )}&langCode=${lang === 'zh' ? 'ZH-CN' : 'EN'}`;
   const res = await fetchWithTimeout(arcUrl, 6500);
   if (!res.ok) return null;
   const data = (await res.json()) as {
@@ -152,16 +166,24 @@ async function queryArcGis(
       District?: string;
       Subregion?: string;
       Neighborhood?: string;
+      Address?: string;
+      ShortLabel?: string;
       CntryName?: string;
     };
   };
   const addr = data.address;
   if (!addr) return null;
-  const parts = dedupeParts([
-    addr.Region,
-    addr.City,
-    addr.District || addr.Subregion || addr.Neighborhood,
-  ]);
+  const parts = dedupeParts(
+    detailed
+      ? [
+          addr.Region,
+          addr.City,
+          addr.District || addr.Subregion,
+          addr.Neighborhood || addr.Address || addr.ShortLabel,
+        ]
+      : [addr.Region, addr.City, addr.District || addr.Subregion || addr.Neighborhood],
+    lang
+  );
   return parts.length > 0 ? parts.join(sep) : addr.CntryName?.trim() || null;
 }
 
@@ -169,12 +191,14 @@ async function queryNominatim(
   lat: number,
   lon: number,
   lang: Language,
-  sep: string
+  sep: string,
+  detailed: boolean
 ): Promise<string | null> {
+  const zoom = detailed ? 16 : 14;
   const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
     lat.toFixed(5)
-  )}&lon=${encodeURIComponent(lon.toFixed(5))}&zoom=14&accept-language=${
-    lang === 'zh' ? 'zh-CN' : 'en'
+  )}&lon=${encodeURIComponent(lon.toFixed(5))}&zoom=${zoom}&accept-language=${
+    lang === 'zh' ? 'zh-CN,zh;q=0.9' : 'en'
   }`;
   const res = await fetchWithTimeout(nomUrl, 6500);
   if (!res.ok) return null;
@@ -188,30 +212,65 @@ async function queryNominatim(
       city_district?: string;
       district?: string;
       suburb?: string;
+      neighbourhood?: string;
+      village?: string;
+      road?: string;
       country?: string;
     };
   };
   const addr = data.address;
   if (!addr) return null;
-  const parts = dedupeParts([
-    addr.state ?? addr.province,
-    addr.city ?? addr.town,
-    addr.city_district ?? addr.district ?? addr.county ?? addr.suburb,
-  ]);
+  const parts = dedupeParts(
+    detailed
+      ? [
+          addr.state ?? addr.province,
+          addr.city ?? addr.town,
+          addr.city_district ?? addr.district ?? addr.county,
+          addr.suburb ?? addr.neighbourhood ?? addr.village,
+          addr.road,
+        ]
+      : [
+          addr.state ?? addr.province,
+          addr.city ?? addr.town,
+          addr.city_district ?? addr.district ?? addr.county ?? addr.suburb,
+        ],
+    lang
+  );
   return parts.length > 0 ? parts.join(sep) : addr.country?.trim() || null;
 }
 
-async function firstNonNull(promises: Array<Promise<string | null>>): Promise<string | null> {
+function scoreLabelForLanguage(label: string, lang: Language): number {
+  if (lang === 'en') return 3;
+  if (isPureChineseLabel(label)) return 3;
+  if (containsChinese(label)) return 2;
+  return 1;
+}
+
+async function bestLocalizedLabel(
+  promises: Array<Promise<string | null>>,
+  lang: Language
+): Promise<string | null> {
   return new Promise((resolve) => {
     let settled = false;
     let remaining = promises.length;
+    let bestLabel: string | null = null;
+    let bestScore = 0;
+
     if (remaining === 0) {
       resolve(null);
       return;
     }
+
     for (const p of promises) {
       p.then((val) => {
-        if (!settled && val) {
+        if (settled || !val) return;
+        const score = scoreLabelForLanguage(val, lang);
+        if (score > bestScore) {
+          bestScore = score;
+          bestLabel = val;
+        }
+        // Resolve immediately once we have an ideal localized result (pure Chinese in zh mode, or any valid label in en mode)
+        if (score >= 3) {
           settled = true;
           resolve(val);
         }
@@ -221,7 +280,7 @@ async function firstNonNull(promises: Array<Promise<string | null>>): Promise<st
           remaining -= 1;
           if (!settled && remaining <= 0) {
             settled = true;
-            resolve(null);
+            resolve(bestLabel);
           }
         });
     }
@@ -231,11 +290,13 @@ async function firstNonNull(promises: Array<Promise<string | null>>): Promise<st
 async function reverseGeocodeSingle(
   lat: number,
   lon: number,
-  lang: Language
+  lang: Language,
+  detailed = false
 ): Promise<string | null> {
-  const cacheKey = `${lang}:${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const modePrefix = detailed ? `${lang}:detail` : lang;
+  const cacheKey = `${modePrefix}:${lat.toFixed(3)},${lon.toFixed(3)}`;
   const cached = geocodeCache.get(cacheKey);
-  if (cached) {
+  if (cached && (lang !== 'zh' || containsChinese(cached))) {
     return cached;
   }
 
@@ -247,25 +308,21 @@ async function reverseGeocodeSingle(
   const sep = lang === 'zh' ? ' ' : ', ';
 
   const task = (async (): Promise<string | null> => {
-    // Race BigDataCloud + ArcGIS concurrently so mobile networks in China resolve fast via ArcGIS without waiting for overseas timeout
-    const primaryLabel = await firstNonNull([
-      queryArcGis(lat, lon, lang, sep),
-      queryBigDataCloud(lat, lon, lang, sep),
-    ]);
-    if (primaryLabel) {
-      savePositiveCache(cacheKey, primaryLabel);
-      return primaryLabel;
-    }
+    // Query Nominatim, ArcGIS, and BigDataCloud concurrently and prioritize pure-Chinese results in zh mode
+    const label = await bestLocalizedLabel(
+      [
+        queryNominatim(lat, lon, lang, sep, detailed),
+        queryArcGis(lat, lon, lang, sep, detailed),
+        queryBigDataCloud(lat, lon, lang, sep),
+      ],
+      lang
+    );
 
-    // Fallback: OpenStreetMap Nominatim
-    try {
-      const nomLabel = await queryNominatim(lat, lon, lang, sep);
-      if (nomLabel) {
-        savePositiveCache(cacheKey, nomLabel);
-        return nomLabel;
+    if (label) {
+      if (lang !== 'zh' || containsChinese(label)) {
+        savePositiveCache(cacheKey, label);
       }
-    } catch {
-      // Ignore network/offline failure gracefully (do NOT cache null so future retries can succeed)
+      return label;
     }
 
     return null;
@@ -279,11 +336,16 @@ async function reverseGeocodeSingle(
   }
 }
 
-function getCachedLocationInfo(track: GpsPoint[], lang: Language): RideLocationInfo | null {
+function getCachedLocationInfo(
+  track: GpsPoint[],
+  lang: Language,
+  detailed = false
+): RideLocationInfo | null {
   const { start, end } = getStartAndEndGeoPoints(track);
   if (!start) return null;
 
-  const startKey = `${lang}:${start.lat.toFixed(3)},${start.lng.toFixed(3)}`;
+  const modePrefix = detailed ? `${lang}:detail` : lang;
+  const startKey = `${modePrefix}:${start.lat.toFixed(3)},${start.lng.toFixed(3)}`;
   const startPlace = geocodeCache.get(startKey);
   if (!startPlace) return null;
 
@@ -291,7 +353,7 @@ function getCachedLocationInfo(track: GpsPoint[], lang: Language): RideLocationI
   if (end) {
     const distSq = Math.pow(end.lat - start.lat, 2) + Math.pow(end.lng - start.lng, 2);
     if (distSq > 0.0004) {
-      const endKey = `${lang}:${end.lat.toFixed(3)},${end.lng.toFixed(3)}`;
+      const endKey = `${modePrefix}:${end.lat.toFixed(3)},${end.lng.toFixed(3)}`;
       const cachedEnd = geocodeCache.get(endKey);
       if (!cachedEnd) return null;
       endPlace = cachedEnd;
@@ -308,13 +370,14 @@ function getCachedLocationInfo(track: GpsPoint[], lang: Language): RideLocationI
 export async function resolveRideLocation(
   track: GpsPoint[],
   lang: Language,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  detailed = false
 ): Promise<RideLocationInfo | null> {
   const { start, end } = getStartAndEndGeoPoints(track);
   if (!start) return null;
   const coordsText = formatCoords(start.lat, start.lng);
 
-  const startPlace = await reverseGeocodeSingle(start.lat, start.lng, lang);
+  const startPlace = await reverseGeocodeSingle(start.lat, start.lng, lang, detailed);
   if (signal?.aborted) return null;
 
   let endPlace: string | null = null;
@@ -322,7 +385,7 @@ export async function resolveRideLocation(
     const distSq = Math.pow(end.lat - start.lat, 2) + Math.pow(end.lng - start.lng, 2);
     // Query end place only if end point is meaningfully separated (~>2 km) from start point
     if (distSq > 0.0004) {
-      endPlace = await reverseGeocodeSingle(end.lat, end.lng, lang);
+      endPlace = await reverseGeocodeSingle(end.lat, end.lng, lang, detailed);
       if (signal?.aborted) return null;
     }
   }
@@ -338,10 +401,11 @@ export function useRideLocation(
   rideId: string | null | undefined,
   gpsTrack: GpsPoint[],
   lang: Language,
-  labels: { noLocation: string; resolvingLocation: string }
+  labels: { noLocation: string; resolvingLocation: string },
+  detailed = false
 ): { locationInfo: RideLocationInfo | null; displayText: string; hasGps: boolean } {
   const [locationInfo, setLocationInfo] = useState<RideLocationInfo | null>(() =>
-    getCachedLocationInfo(gpsTrack, lang)
+    getCachedLocationInfo(gpsTrack, lang, detailed)
   );
   const [isResolving, setIsResolving] = useState(false);
 
@@ -357,7 +421,7 @@ export function useRideLocation(
       return;
     }
 
-    const cached = getCachedLocationInfo(gpsTrack, lang);
+    const cached = getCachedLocationInfo(gpsTrack, lang, detailed);
     if (cached) {
       setLocationInfo(cached);
       setIsResolving(false);
@@ -372,7 +436,7 @@ export function useRideLocation(
     });
     setIsResolving(true);
 
-    void resolveRideLocation(gpsTrack, lang, controller.signal).then((res) => {
+    void resolveRideLocation(gpsTrack, lang, controller.signal, detailed).then((res) => {
       if (!controller.signal.aborted) {
         if (res) setLocationInfo(res);
         setIsResolving(false);
@@ -381,7 +445,7 @@ export function useRideLocation(
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackKey, lang, firstPoint?.lat, firstPoint?.lng, lastPoint?.lat, lastPoint?.lng]);
+  }, [trackKey, lang, detailed, firstPoint?.lat, firstPoint?.lng, lastPoint?.lat, lastPoint?.lng]);
 
   if (!firstPoint) {
     return { locationInfo: null, displayText: labels.noLocation, hasGps: false };

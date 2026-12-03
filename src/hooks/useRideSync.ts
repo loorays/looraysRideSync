@@ -11,6 +11,7 @@ import {
   loadAppSettings,
   saveAppSettings,
   saveDefaultBikeProfile,
+  updateRideParsedData,
   updateRideStatus,
 } from '@/src/database/sqliteDb';
 import { translations, type Language } from '@/src/i18n/translations';
@@ -158,16 +159,67 @@ export function useRideSync() {
     }
   }, [settings.theme, settings.accentColor, lang, resolvedAppName]);
 
+  const backfillLegacyDeviceNames = useCallback(async (loadedRides: RideRecord[]): Promise<boolean> => {
+    if (loadedRides.length === 0) return false;
+    const BACKFILL_KEY = 'ridesync_device_backfill_v2';
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem(BACKFILL_KEY) === 'done') {
+        return false;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
+    let updatedAny = false;
+    for (const ride of loadedRides) {
+      if (!ride.parsedData) continue;
+      const rawBuffer = await loadRawFitFromPrivateVault(ride.sha256);
+      if (!rawBuffer) continue;
+      try {
+        const reparsed = parseFitBuffer(rawBuffer);
+        const changed =
+          reparsed.manufacturer !== ride.parsedData.manufacturer ||
+          reparsed.productName !== ride.parsedData.productName ||
+          (reparsed.sport && reparsed.sport !== ride.parsedData.sport);
+        if (changed) {
+          const nextParsed: ParsedFitData = {
+            ...ride.parsedData,
+            manufacturer: reparsed.manufacturer,
+            productName: reparsed.productName,
+            sport: reparsed.sport ?? ride.parsedData.sport,
+          };
+          await updateRideParsedData(ride.id, nextParsed, ride.status);
+          updatedAny = true;
+        }
+      } catch {
+        // Keep existing parsed data if raw file cannot be re-parsed
+      }
+    }
+
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(BACKFILL_KEY, 'done');
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return updatedAny;
+  }, []);
+
   const refreshData = useCallback(async () => {
-    const [loadedRides, loadedSettings, stats] = await Promise.all([
+    let [loadedRides, loadedSettings, stats] = await Promise.all([
       listAllRides(),
       loadAppSettings(),
       getSqliteStats(),
     ]);
+    const didBackfill = await backfillLegacyDeviceNames(loadedRides);
+    if (didBackfill) {
+      [loadedRides, stats] = await Promise.all([listAllRides(), getSqliteStats()]);
+    }
     setRides(loadedRides);
     commitSettingsState(loadedSettings);
     setDbStats(stats);
-  }, [commitSettingsState]);
+  }, [backfillLegacyDeviceNames, commitSettingsState]);
 
   const ingestFitBuffer = useCallback(
     async (params: {

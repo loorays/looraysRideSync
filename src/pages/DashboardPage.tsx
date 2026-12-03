@@ -129,7 +129,8 @@ function SwitcherRideRow({
     {
       noLocation: t.detail.noLocation,
       resolvingLocation: t.detail.resolvingLocation,
-    }
+    },
+    true
   );
 
   return (
@@ -148,9 +149,12 @@ function SwitcherRideRow({
         <div className="text-xs font-semibold truncate leading-snug">
           {formatRideDisplayTitle(ride, lang)}
         </div>
-        <div className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-          {formatTimeOnly(ride.rideTime ?? ride.importedAt)} ·{' '}
-          {formatDistanceKm(ride.distanceMeters)} · {locationText}
+        <div className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1 min-w-0 overflow-hidden whitespace-nowrap">
+          <span className="shrink-0">
+            {formatTimeOnly(ride.rideTime ?? ride.importedAt)} ·{' '}
+            {formatDistanceKm(ride.distanceMeters)} ·
+          </span>
+          <span className="min-w-0 flex-1 truncate">{locationText}</span>
         </div>
       </button>
 
@@ -321,7 +325,7 @@ export function DashboardPage({
   const p = activeRide?.parsedData;
   const avgSpeedKmh =
     p?.avgSpeedMps !== null && p?.avgSpeedMps !== undefined ? p.avgSpeedMps * 3.6 : null;
-  const deviceLabel = formatDeviceName(p?.manufacturer);
+  const deviceLabel = formatDeviceName(p?.manufacturer, p?.productName, lang);
   const { displayText: rideLocationText, hasGps } = useRideLocation(
     activeRide?.id,
     p?.gpsTrack ?? [],
@@ -928,7 +932,7 @@ export function DashboardPage({
           </button>
 
           {switcherOpen && (
-            <div className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-80 max-w-[calc(100vw-2rem)] z-30 rounded-2xl bg-white dark:bg-[#14181F] border border-black/[0.06] dark:border-slate-800 shadow-xl py-1.5 max-h-80 overflow-y-auto divide-y divide-slate-100/80 dark:divide-slate-800/60">
+            <div className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] z-30 rounded-2xl bg-white dark:bg-[#14181F] border border-black/[0.06] dark:border-slate-800 shadow-xl py-1.5 max-h-80 overflow-y-auto divide-y divide-slate-100/80 dark:divide-slate-800/60">
               {rides.length === 0 ? (
                 <div className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 text-center">
                   {t.dashboard.noSwitchFit}
@@ -965,17 +969,17 @@ export function DashboardPage({
       {/* Active FIT Ride Showcase Module (Standalone White Rounded Card) */}
       {activeRide ? (
         <>
-          <section className="relative z-10 rounded-[26px] overflow-hidden bg-white opacity-100 border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.07)] flex flex-col">
+          <section className="relative z-10 rounded-[26px] overflow-hidden bg-white dark:bg-[#14181F] opacity-100 border border-black/[0.06] dark:border-slate-800/90 shadow-[0_8px_28px_rgba(15,23,42,0.07)] dark:shadow-none flex flex-col">
             {/* Clean Date-based Title + Pill Details Button */}
-            <div className="relative z-10 px-4 sm:px-5 pt-4 pb-3 bg-white opacity-100 flex items-center justify-between gap-3">
+            <div className="relative z-10 px-4 sm:px-5 pt-4 pb-3 bg-white dark:bg-[#14181F] opacity-100 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <h2 className="text-[17px] sm:text-xl font-bold text-[#111827] leading-snug tracking-tight">
+                <h2 className="text-[17px] sm:text-xl font-bold text-[#111827] dark:text-white leading-snug tracking-tight">
                   {formatRideDisplayTitle(activeRide, lang)}
                 </h2>
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs tabular-nums text-slate-500 mt-1 leading-relaxed">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs tabular-nums text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                   <span className="whitespace-nowrap">{deviceLabel}</span>
                   {hasGps && (
-                    <span className="text-[#3B404B]">
+                    <span className="text-[#3B404B] dark:text-slate-300">
                       {rideLocationText}
                     </span>
                   )}
@@ -989,7 +993,7 @@ export function DashboardPage({
                   backgroundImage:
                     'linear-gradient(to bottom, rgba(255,255,255,0.82), var(--accent-tint))',
                 }}
-                className="min-h-[34px] px-3.5 py-1.5 rounded-full backdrop-blur-xl backdrop-saturate-150 border border-black/[0.06] ring-1 ring-inset ring-white/90 shadow-[0_4px_14px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.95)] text-xs font-semibold text-[var(--accent)] inline-flex items-center justify-center gap-0.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 whitespace-nowrap"
+                className="min-h-[34px] px-3.5 py-1.5 rounded-full dark:!bg-none dark:bg-slate-800/90 backdrop-blur-xl backdrop-saturate-150 border border-black/[0.06] dark:border-white/[0.08] ring-1 ring-inset ring-white/90 dark:ring-white/[0.06] shadow-[0_4px_14px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.95)] dark:shadow-none text-xs font-semibold text-[var(--accent)] inline-flex items-center justify-center gap-0.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <span>{t.dashboard.fullData}</span>
                 <ChevronRight className="w-3.5 h-3.5" strokeWidth={2.2} />
