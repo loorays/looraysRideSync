@@ -1,8 +1,14 @@
+import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AppIcon } from '@/src/components/AppIcon';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { AppSettings, ThemeMode } from '@/src/types/ride';
 import { formatDateTime, formatFileSize } from '@/src/utils/format';
+
+const APP_VERSION = '1.2.4';
+const APP_AUTHOR = 'loorays';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -36,11 +42,26 @@ export function SettingsPage({
   const extractPrefix = (name: string) => name.replace(/RideSync$/i, '') || 'loorays';
   const [prefixInput, setPrefixInput] = useState(() => extractPrefix(settings.appName || 'looraysRideSync'));
   const [nameError, setNameError] = useState(false);
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
 
   useEffect(() => {
     setPrefixInput(extractPrefix(settings.appName || 'looraysRideSync'));
     setNameError(false);
   }, [settings.appName]);
+
+  useEffect(() => {
+    if (!showDisclaimer) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDisclaimer(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showDisclaimer]);
 
   const isPrefixValid = /^[A-Za-z0-9]+$/.test(prefixInput.trim());
 
@@ -309,11 +330,131 @@ export function SettingsPage({
         </button>
       </section>
 
-      <p className="pt-2 pb-2 text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
-        由loorays创作，开源项目，制作不易，
-        <br />
-        如对你有所帮助，请给一个免费的star⭐
-      </p>
+      <footer className="pt-2 pb-3 flex flex-col items-center gap-2 text-center">
+        <div className="inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <span>
+            {t.settings.versionLabel} v{APP_VERSION}
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+            ·
+          </span>
+          <span>
+            {t.settings.authorLabel} {APP_AUTHOR}
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+            ·
+          </span>
+          <span>Apache 2.0</span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+            ·
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowDisclaimer(true)}
+            className="text-[var(--accent)] hover:underline underline-offset-2 font-semibold cursor-pointer"
+          >
+            {t.settings.disclaimerBtn}
+          </button>
+        </div>
+
+        <p className="mt-3.5 text-xs leading-relaxed text-slate-400 dark:text-slate-500">
+          {t.settings.openSourceLine1}
+          <br />
+          {t.settings.openSourceLine2}
+        </p>
+
+        <a
+          href="https://github.com/loorays/looraysRideSync"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="GitHub"
+          title="GitHub · loorays/looraysRideSync"
+          className="mt-1 p-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors inline-flex items-center justify-center"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-5 h-5 fill-current"
+            aria-hidden="true"
+          >
+            <path d="M12 1.27a11 11 0 0 0-3.48 21.46c.55.1.73-.24.73-.53v-1.85c-3.03.66-3.67-1.45-3.67-1.45-.5-1.26-1.21-1.6-1.21-1.6-.99-.68.07-.67.07-.67 1.09.08 1.67 1.12 1.67 1.12.97 1.66 2.54 1.18 3.16.9.1-.7.38-1.18.69-1.45-2.42-.27-4.96-1.21-4.96-5.38 0-1.19.42-2.16 1.12-2.92-.11-.28-.49-1.39.11-2.89 0 0 .92-.29 3 1.12a10.4 10.4 0 0 1 5.5 0c2.08-1.41 3-1.12 3-1.12.6 1.5.22 2.61.11 2.89.7.76 1.12 1.73 1.12 2.92 0 4.18-2.55 5.1-4.98 5.37.39.34.74 1.01.74 2.04v3.02c0 .29.19.63.74.53A11 11 0 0 0 12 1.27Z" />
+          </svg>
+        </a>
+      </footer>
+
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showDisclaimer && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                onClick={() => setShowDisclaimer(false)}
+                role="dialog"
+                aria-modal="true"
+                aria-label={t.settings.disclaimerTitle}
+                className="fixed inset-0 z-[120] bg-slate-950/35 dark:bg-black/60 backdrop-blur-xl flex items-center justify-center p-4 sm:p-6"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 6 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md max-h-[82vh] flex flex-col rounded-[26px] bg-white/95 dark:bg-[#14181F]/95 backdrop-blur-2xl border border-black/[0.07] dark:border-slate-700/80 shadow-2xl overflow-hidden"
+                >
+                  <div className="px-5 pt-5 pb-3.5 border-b border-black/[0.06] dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-baseline gap-2.5 min-w-0">
+                      <h3 className="text-base font-bold text-[#111827] dark:text-white leading-tight shrink-0">
+                        {t.settings.disclaimerTitle}
+                      </h3>
+                      <span className="text-xs font-semibold text-[var(--accent)] truncate">
+                        {t.appName}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowDisclaimer(false)}
+                      aria-label={t.toast.close}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+                    >
+                      <X className="w-[18px] h-[18px]" strokeWidth={2} />
+                    </button>
+                  </div>
+
+                  <div className="px-5 py-4 overflow-y-auto space-y-3.5">
+                    {t.settings.disclaimerItems.map((item, idx) => (
+                      <div
+                        key={item.title}
+                        className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-[#0F1319] border border-slate-200/75 dark:border-slate-800/80 space-y-1"
+                      >
+                        <div className="text-xs font-bold text-[#111827] dark:text-white">
+                          {idx + 1}. {item.title}
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          {item.body}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="px-5 pt-2 pb-5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowDisclaimer(false)}
+                      className="w-full min-h-[42px] rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      {t.settings.disclaimerClose}
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

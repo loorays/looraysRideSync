@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Check, ChevronDown, Download, Share2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '@/src/components/AppIcon';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { GpsPoint, RideRecord } from '@/src/types/ride';
 import { formatDistanceKm, formatRideDisplayTitle } from '@/src/utils/format';
+import { savePosterImage, sharePosterImage } from '@/src/utils/posterExport';
 
 interface RideTrackGalleryProps {
   rides: RideRecord[];
@@ -394,15 +397,6 @@ function renderTracksPosterDataUrl(params: {
   return canvas.toDataURL('image/png');
 }
 
-function triggerPngDownload(dataUrl: string, fileName: string) {
-  const anchor = document.createElement('a');
-  anchor.href = dataUrl;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-}
-
 export function RideTrackGallery({
   rides,
   lang,
@@ -412,10 +406,42 @@ export function RideTrackGallery({
   const [columns, setColumns] = useState<ColumnOption>(3);
   const [monthScope, setMonthScope] = useState<string>('all');
   const [countMode, setCountMode] = useState<number | 'all'>(6);
+  const [isSavingPoster, setIsSavingPoster] = useState(false);
+  const [isSharingPoster, setIsSharingPoster] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<'saved' | 'error' | null>(null);
+  const [isMonthMenuOpen, setIsMonthMenuOpen] = useState(false);
+  const monthMenuRef = useRef<HTMLDivElement | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
   const [posterPreview, setPosterPreview] = useState<{
     dataUrl: string;
     fileName: string;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isMonthMenuOpen) return;
+    const handlePointerDownOutside = (e: PointerEvent) => {
+      if (monthMenuRef.current && !monthMenuRef.current.contains(e.target as Node)) {
+        setIsMonthMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMonthMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDownOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDownOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isMonthMenuOpen]);
 
   const allTrackEntries = useMemo(() => {
     const entries: TrackEntry[] = [];
@@ -517,26 +543,53 @@ export function RideTrackGallery({
     if (!dataUrl) return;
 
     const fileName = `ridesync-tracks-${monthScope}-${visibleEntries.length}.png`;
+    setSaveFeedback(null);
     setPosterPreview({ dataUrl, fileName });
   };
 
-  const handleSharePoster = async () => {
-    if (!posterPreview) return;
-    try {
-      const res = await fetch(posterPreview.dataUrl);
-      const blob = await res.blob();
-      const file = new File([blob], posterPreview.fileName, { type: 'image/png' });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: t.activities.tracksPosterTitle,
-        });
-        return;
-      }
-    } catch {
-      // Fallback to direct download below
+  const flashSaveStatus = (status: 'saved' | 'error') => {
+    setSaveFeedback(status);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
     }
-    triggerPngDownload(posterPreview.dataUrl, posterPreview.fileName);
+    saveTimerRef.current = window.setTimeout(() => {
+      setSaveFeedback(null);
+      saveTimerRef.current = null;
+    }, 2400);
+  };
+
+  const handleDownloadPoster = async () => {
+    if (!posterPreview || isSavingPoster) return;
+    setIsSavingPoster(true);
+    try {
+      const outcome = await savePosterImage(posterPreview.dataUrl, posterPreview.fileName);
+      if (outcome === 'saved_gallery' || outcome === 'downloaded') {
+        flashSaveStatus('saved');
+      } else if (outcome === 'failed') {
+        flashSaveStatus('error');
+      }
+    } finally {
+      setIsSavingPoster(false);
+    }
+  };
+
+  const handleSharePoster = async () => {
+    if (!posterPreview || isSharingPoster) return;
+    setIsSharingPoster(true);
+    try {
+      const outcome = await sharePosterImage(
+        posterPreview.dataUrl,
+        posterPreview.fileName,
+        t.activities.tracksPosterTitle
+      );
+      if (outcome === 'downloaded') {
+        flashSaveStatus('saved');
+      } else if (outcome === 'failed') {
+        flashSaveStatus('error');
+      }
+    } finally {
+      setIsSharingPoster(false);
+    }
   };
 
   const gridColsClass =
@@ -585,23 +638,85 @@ export function RideTrackGallery({
 
           <div className="flex items-center gap-2 shrink-0">
             {availableMonths.length > 0 && (
-              <div className="relative">
-                <select
-                  value={monthScope}
-                  onChange={(e) => setMonthScope(e.target.value)}
-                  className="min-h-[36px] pl-3 pr-7 py-1 rounded-xl bg-white dark:bg-[#14181F] border border-slate-200/90 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-[rgb(var(--accent-rgb)/0.35)]"
+              <div ref={monthMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsMonthMenuOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={isMonthMenuOpen}
+                  className={`min-h-[36px] pl-3.5 pr-3 py-1 rounded-full bg-white/95 dark:bg-[#14181F] border text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-[0_2px_8px_rgba(15,23,42,0.04)] dark:shadow-none ${
+                    isMonthMenuOpen
+                      ? 'border-[rgb(var(--accent-rgb)/0.55)] ring-2 ring-[rgb(var(--accent-rgb)/0.2)]'
+                      : 'border-slate-200/90 dark:border-slate-800 hover:border-[rgb(var(--accent-rgb)/0.4)]'
+                  }`}
                 >
-                  <option value="all">{t.activities.tracksAllMonths}</option>
-                  {availableMonths.map((key) => (
-                    <option key={key} value={key}>
-                      {formatMonthLabel(key)}
-                    </option>
-                  ))}
-                </select>
-                <AppIcon
-                  name="expand_more"
-                  className="text-[16px] text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
-                />
+                  <span>
+                    {monthScope === 'all'
+                      ? t.activities.tracksAllMonths
+                      : formatMonthLabel(monthScope)}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 transition-transform duration-200 ${
+                      isMonthMenuOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={2.2}
+                  />
+                </button>
+
+                <AnimatePresence>
+                  {isMonthMenuOpen && (
+                    <motion.div
+                      role="listbox"
+                      initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute right-0 top-full mt-2 z-30 min-w-[144px] max-h-[260px] overflow-y-auto p-1.5 rounded-2xl bg-white/96 dark:bg-[#161B23]/96 backdrop-blur-xl border border-black/[0.07] dark:border-slate-700/80 shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.55)] space-y-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={monthScope === 'all'}
+                        onClick={() => {
+                          setMonthScope('all');
+                          setIsMonthMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between gap-3 transition-colors cursor-pointer whitespace-nowrap ${
+                          monthScope === 'all'
+                            ? 'bg-[rgb(var(--accent-rgb)/0.12)] text-[var(--accent)] font-semibold'
+                            : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/90 dark:hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <span>{t.activities.tracksAllMonths}</span>
+                        {monthScope === 'all' && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.4} />}
+                      </button>
+
+                      {availableMonths.map((key) => {
+                        const selected = monthScope === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => {
+                              setMonthScope(key);
+                              setIsMonthMenuOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between gap-3 transition-colors cursor-pointer whitespace-nowrap ${
+                              selected
+                                ? 'bg-[rgb(var(--accent-rgb)/0.12)] text-[var(--accent)] font-semibold'
+                                : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/90 dark:hover:bg-slate-800/80'
+                            }`}
+                          >
+                            <span>{formatMonthLabel(key)}</span>
+                            {selected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.4} />}
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -806,19 +921,32 @@ export function RideTrackGallery({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => triggerPngDownload(posterPreview.dataUrl, posterPreview.fileName)}
-                className="min-h-[42px] px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                disabled={isSavingPoster}
+                onClick={() => void handleDownloadPoster()}
+                className="min-h-[42px] px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <AppIcon name="download" className="text-[17px]" />
-                <span>{t.activities.tracksPosterDownload}</span>
+                {saveFeedback === 'saved' ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" strokeWidth={2.4} />
+                    <span>{lang === 'zh' ? '已保存' : 'Saved'}</span>
+                  </>
+                ) : saveFeedback === 'error' ? (
+                  <span>{lang === 'zh' ? '保存失败' : 'Failed'}</span>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                    <span>{t.activities.tracksPosterDownload}</span>
+                  </>
+                )}
               </button>
 
               <button
                 type="button"
+                disabled={isSharingPoster}
                 onClick={() => void handleSharePoster()}
-                className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <AppIcon name="share" className="text-[17px]" />
+                <Share2 className="w-4 h-4 shrink-0" strokeWidth={2.2} />
                 <span>{t.activities.tracksPosterShare}</span>
               </button>
             </div>

@@ -31,6 +31,15 @@ export interface RideSyncNativePlugin {
     mimeType: string;
     base64Data?: string;
   }): Promise<StravaWebUploadResult>;
+  saveImageToGallery(options: {
+    base64Data: string;
+    fileName: string;
+  }): Promise<{ saved: boolean; cancelled?: boolean; uri?: string; fileName?: string }>;
+  shareImage(options: {
+    base64Data: string;
+    fileName: string;
+    title?: string;
+  }): Promise<{ shared: boolean }>;
 }
 
 export const RideSyncNative = registerPlugin<RideSyncNativePlugin>('RideSyncNative');

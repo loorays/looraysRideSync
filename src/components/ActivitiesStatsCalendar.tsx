@@ -1,8 +1,21 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '@/src/components/AppIcon';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { RideRecord } from '@/src/types/ride';
 import { formatDistanceKm, formatDuration, formatTimeOnly } from '@/src/utils/format';
+
+const MONTH_TITLE_VARIANTS = {
+  enter: (dir: number) => ({ x: dir >= 0 ? 24 : -24, opacity: 0 }),
+  center: { x: 0, opacity: 1 },
+  exit: (dir: number) => ({ x: dir >= 0 ? -24 : 24, opacity: 0 }),
+};
+
+const MONTH_BODY_VARIANTS = {
+  enter: (dir: number) => ({ x: dir >= 0 ? 48 : -48, opacity: 0 }),
+  center: { x: 0, opacity: 1 },
+  exit: (dir: number) => ({ x: dir >= 0 ? -48 : 48, opacity: 0 }),
+};
 
 interface ActivitiesStatsCalendarProps {
   rides: RideRecord[];
@@ -102,6 +115,7 @@ export function ActivitiesStatsCalendar({
   const [displayMonth, setDisplayMonth] = useState<{ year: number; month: number }>(() =>
     getLatestRideMonth(rides)
   );
+  const [slideDirection, setSlideDirection] = useState(1);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const userNavigatedRef = useRef(false);
 
@@ -115,6 +129,7 @@ export function ActivitiesStatsCalendar({
   const handlePrevMonth = () => {
     userNavigatedRef.current = true;
     setSelectedDay(null);
+    setSlideDirection(-1);
     setDisplayMonth((prev) =>
       prev.month === 0 ? { year: prev.year - 1, month: 11 } : { year: prev.year, month: prev.month - 1 }
     );
@@ -123,6 +138,7 @@ export function ActivitiesStatsCalendar({
   const handleNextMonth = () => {
     userNavigatedRef.current = true;
     setSelectedDay(null);
+    setSlideDirection(1);
     setDisplayMonth((prev) =>
       prev.month === 11 ? { year: prev.year + 1, month: 0 } : { year: prev.year, month: prev.month + 1 }
     );
@@ -238,10 +254,12 @@ export function ActivitiesStatsCalendar({
 
   const selectedDayRides = selectedDay !== null ? (dayRideMap.get(selectedDay) ?? []) : [];
 
+  const monthKey = `${displayMonth.year}-${displayMonth.month}`;
+
   return (
     <div className="space-y-4">
-      <section className="rounded-[28px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none px-4 py-5 sm:px-7 sm:py-7">
-        {/* Top Row: Left Switch-Month Arrow + Month Title | Right Twin-Peak Mark */}
+      <section className="rounded-[28px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none px-4 py-5 sm:px-7 sm:py-7 overflow-hidden">
+        {/* Top Row: Left Switch-Month Arrow + Sliding Month Title + Right Switch-Month Arrow */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
             <button
@@ -254,9 +272,22 @@ export function ActivitiesStatsCalendar({
               <AppIcon name="chevron_left" className="text-[24px]" />
             </button>
 
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#111827] dark:text-white truncate">
-              {monthHeading}
-            </h2>
+            <div className="min-w-0 overflow-hidden">
+              <AnimatePresence mode="popLayout" initial={false} custom={slideDirection}>
+                <motion.h2
+                  key={monthKey}
+                  custom={slideDirection}
+                  variants={MONTH_TITLE_VARIANTS}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#111827] dark:text-white truncate whitespace-nowrap"
+                >
+                  {monthHeading}
+                </motion.h2>
+              </AnimatePresence>
+            </div>
 
             <button
               type="button"
@@ -270,6 +301,18 @@ export function ActivitiesStatsCalendar({
           </div>
         </div>
 
+        <div className="overflow-hidden">
+          <AnimatePresence mode="popLayout" initial={false} custom={slideDirection}>
+            <motion.div
+              key={monthKey}
+              custom={slideDirection}
+              variants={MONTH_BODY_VARIANTS}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+              className="w-full"
+            >
         {/* 4-Column KPI Strip */}
         <div className="mt-5 mb-6 grid grid-cols-4 divide-x divide-slate-200/80 dark:divide-slate-800">
           {/* Distance */}
@@ -469,6 +512,9 @@ export function ActivitiesStatsCalendar({
               </div>
             </div>
           </div>
+        </div>
+            </motion.div>
+          </AnimatePresence>
         </div>
       </section>
 
