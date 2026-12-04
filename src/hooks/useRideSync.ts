@@ -67,6 +67,7 @@ export function useRideSync() {
     theme: 'light',
     language: 'zh',
     appName: 'looraysRideSync',
+    showChineseName: true,
     accentColor: null,
     authorizedFolderLabel: null,
     authorizedFolderUri: null,
@@ -794,6 +795,15 @@ export function useRideSync() {
     [commitSettingsState, persistSettingsSafely]
   );
 
+  const toggleShowChineseName = useCallback(
+    async (showChineseName: boolean) => {
+      const next = { ...settingsRef.current, showChineseName };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+    },
+    [commitSettingsState, persistSettingsSafely]
+  );
+
   const updateAppName = useCallback(
     async (rawPrefix: string) => {
       const trimmed = rawPrefix.trim().replace(/RideSync$/i, '');
@@ -1102,6 +1112,7 @@ export function useRideSync() {
     updateTheme,
     updateLanguage,
     toggleAutoScan,
+    toggleShowChineseName,
     updateAppName,
     randomizeAccentColor,
     resetAccentColor,

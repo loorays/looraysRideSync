@@ -19,6 +19,7 @@ interface SettingsPageProps {
   onChangeTheme: (theme: ThemeMode) => void;
   onChangeLanguage: (language: Language) => void;
   onUpdateAppName: (prefix: string) => Promise<boolean>;
+  onToggleShowChineseName: (enabled: boolean) => void;
   onAuthorizeFolder: () => void;
   onScanNow: () => void;
   onToggleAutoScan: (enabled: boolean) => void;
@@ -34,6 +35,7 @@ export function SettingsPage({
   onChangeTheme,
   onChangeLanguage,
   onUpdateAppName,
+  onToggleShowChineseName,
   onAuthorizeFolder,
   onScanNow,
   onToggleAutoScan,
@@ -90,8 +92,9 @@ export function SettingsPage({
               {t.settings.appNameTitle}
             </h2>
           </div>
-          <span className="text-xs font-semibold text-[var(--accent)] tabular-nums">
+          <span className="text-xs font-semibold text-[var(--accent)] tabular-nums truncate">
             {isPrefixValid ? `${prefixInput.trim().replace(/RideSync$/i, '')}RideSync` : t.appName}
+            {(settings.showChineseName ?? true) ? ' | 骑步' : ''}
           </span>
         </div>
 
@@ -151,6 +154,29 @@ export function SettingsPage({
         {(nameError || (prefixInput.length > 0 && !isPrefixValid)) && (
           <p className="text-xs text-rose-500 dark:text-rose-400">{t.settings.appNameInvalid}</p>
         )}
+
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-4">
+          <span className="text-sm font-medium text-slate-900 dark:text-white">
+            {t.settings.showChineseNameLabel}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.showChineseName ?? true}
+            onClick={() => onToggleShowChineseName(!(settings.showChineseName ?? true))}
+            className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+              settings.showChineseName ?? true
+                ? 'bg-[var(--accent)]'
+                : 'bg-slate-300 dark:bg-slate-700'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                settings.showChineseName ?? true ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </section>
 
       {/* Language Switcher */}

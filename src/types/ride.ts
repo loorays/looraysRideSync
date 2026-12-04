@@ -104,6 +104,7 @@ export interface AppSettings {
   theme: ThemeMode;
   language: 'zh' | 'en';
   appName: string;
+  showChineseName?: boolean;
   accentColor: string | null;
   authorizedFolderLabel: string | null;
   authorizedFolderUri: string | null;

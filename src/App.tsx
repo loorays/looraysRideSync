@@ -39,6 +39,7 @@ export default function App() {
     updateTheme,
     updateLanguage,
     toggleAutoScan,
+    toggleShowChineseName,
     updateAppName,
     randomizeAccentColor,
     resetAccentColor,
@@ -90,9 +91,24 @@ export default function App() {
                 : 'Click: random theme color · Hold: reset'
             }
           />
-          <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
-            {t.appName}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap truncate">
+              {t.appName}
+            </span>
+            {(settings.showChineseName ?? true) && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="text-slate-300 dark:text-slate-600 font-normal text-[16px] leading-none select-none shrink-0"
+                >
+                  |
+                </span>
+                <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
+                  骑步
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <a
@@ -121,6 +137,7 @@ export default function App() {
         onToggleLanguage={toggleLanguage}
         onRandomizeTheme={() => void randomizeAccentColor()}
         onResetTheme={() => void resetAccentColor()}
+        showChineseName={settings.showChineseName ?? true}
         t={t}
       />
 
@@ -252,6 +269,7 @@ export default function App() {
                   onChangeTheme={(theme) => void updateTheme(theme)}
                   onChangeLanguage={(language) => void updateLanguage(language)}
                   onUpdateAppName={(prefix) => updateAppName(prefix)}
+                  onToggleShowChineseName={(enabled) => void toggleShowChineseName(enabled)}
                   onAuthorizeFolder={() => void authorizeFolder()}
                   onScanNow={() => void scanFolderNow()}
                   onToggleAutoScan={(enabled) => void toggleAutoScan(enabled)}

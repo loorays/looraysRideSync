@@ -11,6 +11,7 @@ interface BottomNavProps {
   onToggleLanguage: () => void;
   onRandomizeTheme?: () => void;
   onResetTheme?: () => void;
+  showChineseName?: boolean;
   t: Translations;
 }
 
@@ -22,6 +23,7 @@ export function BottomNav({
   onToggleLanguage,
   onRandomizeTheme,
   onResetTheme,
+  showChineseName = true,
   t,
 }: BottomNavProps) {
   const navItems: { id: AppTab; label: string; icon: string }[] = [
@@ -89,8 +91,23 @@ export function BottomNav({
                   : 'Click: random theme color · Hold: reset'
               }
             />
-            <div className="text-xl font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap truncate">
-              {t.appName}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap truncate">
+                {t.appName}
+              </span>
+              {showChineseName && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="text-slate-300 dark:text-slate-600 font-normal text-[15px] leading-none select-none shrink-0"
+                  >
+                    |
+                  </span>
+                  <span className="text-[16px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
+                    骑步
+                  </span>
+                </>
+              )}
             </div>
           </div>
 

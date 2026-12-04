@@ -343,6 +343,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   language: 'zh',
   appName: 'looraysRideSync',
+  showChineseName: true,
   accentColor: null,
   authorizedFolderLabel: null,
   authorizedFolderUri: null,
