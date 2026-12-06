@@ -1,4 +1,5 @@
 import { AppIcon } from '@/src/components/AppIcon';
+import { House, Route, Bike, CloudUpload, Settings, type LucideIcon } from 'lucide-react';
 import { AppLogo } from '@/src/components/AppLogo';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { AppTab } from '@/src/types/ride';
@@ -26,12 +27,12 @@ export function BottomNav({
   showChineseName = true,
   t,
 }: BottomNavProps) {
-  const navItems: { id: AppTab; label: string; icon: string }[] = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: 'home' },
-    { id: 'activities', label: t.nav.activities, icon: 'directions_bike' },
-    { id: 'bike', label: t.nav.bike, icon: 'pedal_bike' },
-    { id: 'upload', label: t.nav.upload, icon: 'cloud_upload' },
-    { id: 'settings', label: t.nav.settings, icon: 'settings' },
+  const navItems: { id: AppTab; label: string; Icon: LucideIcon }[] = [
+    { id: 'dashboard', label: t.nav.dashboard, Icon: House },
+    { id: 'activities', label: t.nav.activities, Icon: Route },
+    { id: 'bike', label: t.nav.bike, Icon: Bike },
+    { id: 'upload', label: t.nav.upload, Icon: CloudUpload },
+    { id: 'settings', label: t.nav.settings, Icon: Settings },
   ];
 
   return (
@@ -42,7 +43,7 @@ export function BottomNav({
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#11151B]/95 backdrop-blur-md border-t border-black/[0.05] dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(15,23,42,0.03)] pb-safe"
       >
         <div className="grid grid-cols-5 h-14 max-w-xl mx-auto">
-          {navItems.map(({ id, label, icon }) => {
+          {navItems.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
               <button
@@ -58,7 +59,7 @@ export function BottomNav({
                 }`}
               >
                 <div className="relative flex items-center justify-center">
-                  <AppIcon name={icon} filled={active} className="text-[25px]" />
+                  <Icon aria-hidden="true" size={25} strokeWidth={active ? 2.5 : 2} />
                   {id === 'upload' && pendingCount > 0 && (
                     <span className="absolute -top-1 -right-2.5 text-[10px] tabular-nums font-bold text-[var(--accent)]">
                       {pendingCount}
@@ -110,7 +111,7 @@ export function BottomNav({
           </div>
 
           <nav aria-label="Desktop Navigation" className="space-y-1.5">
-            {navItems.map(({ id, label, icon }) => {
+            {navItems.map(({ id, label, Icon }) => {
               const active = activeTab === id;
               return (
                 <button
@@ -124,7 +125,7 @@ export function BottomNav({
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <AppIcon name={icon} filled={active} className="text-[21px]" />
+                    <Icon aria-hidden="true" size={21} strokeWidth={active ? 2.5 : 2} />
                     <span>{label}</span>
                   </span>
                   {id === 'upload' && pendingCount > 0 && (

@@ -27,6 +27,11 @@
     font-family: var(--font-unified);
     font-variant-numeric: tabular-nums;
   }
+
+  .ridesync-app:lang(zh) {
+    letter-spacing: 0.025em;
+    font-weight: 500;
+  }
 }
 
 .tabular-nums {

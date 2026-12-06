@@ -12,7 +12,10 @@ export function LaunchSplash() {
       if (event.target === event.currentTarget) setVisible(false);
     }}>
       <AppLogo className="launch-splash-mark" />
-      <span className="launch-splash-name">looraysRideSync</span>
+      <div className="launch-splash-name" aria-label="looraysRideSync · 骑步">
+        <span aria-hidden="true" className="launch-name-en">looraysRideSync</span>
+        <span aria-hidden="true" className="launch-name-zh" lang="zh-CN">骑步</span>
+      </div>
     </div>
   );
 }

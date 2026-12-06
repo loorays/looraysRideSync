@@ -68,7 +68,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F7] dark:bg-[#0B0D10] text-[#15181E] dark:text-slate-100 flex flex-col lg:flex-row relative">
+    <div lang={lang === 'zh' ? 'zh-CN' : 'en'} className="ridesync-app min-h-screen bg-[#FAF8F7] dark:bg-[#0B0D10] text-[#15181E] dark:text-slate-100 flex flex-col lg:flex-row relative">
       {/* Ambient layered gradient backdrop for iOS frosted-glass card refraction */}
       <div
         aria-hidden="true"
@@ -102,7 +102,7 @@ export default function App() {
             }
           />
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap truncate">
+            <span className="min-w-0 truncate text-[18px] leading-[1.5] font-bold tracking-tight text-[#1A1D24] dark:text-white">
               {t.appName}
             </span>
             {(settings.showChineseName ?? true) && (
