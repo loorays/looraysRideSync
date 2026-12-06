@@ -42,6 +42,7 @@ import {
   processUploadedLogo,
 } from '@/src/utils/bikeImageProcessor';
 import { computeSha256Hex } from '@/src/utils/hash';
+import { DEFAULT_CYCLING_START_DATE, normalizeCyclingStartDate } from '@/src/utils/format';
 import { applyAccentTokensToRoot, pickRandomAccentHex } from '@/src/utils/themeColor';
 
 export interface ToastNotice {
@@ -68,6 +69,7 @@ export function useRideSync() {
     language: 'zh',
     appName: 'looraysRideSync',
     showChineseName: true,
+    cyclingStartDate: DEFAULT_CYCLING_START_DATE,
     accentColor: null,
     authorizedFolderLabel: null,
     authorizedFolderUri: null,
@@ -821,6 +823,25 @@ export function useRideSync() {
     [commitSettingsState, persistSettingsSafely, showNotice]
   );
 
+  const updateCyclingStartDate = useCallback(
+    async (rawDate: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+        return false;
+      }
+      const normalized = normalizeCyclingStartDate(rawDate);
+      const curLang = settingsRef.current.language ?? 'zh';
+      const next: AppSettings = {
+        ...settingsRef.current,
+        cyclingStartDate: normalized,
+      };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+      showNotice('success', translations[curLang].settings.cyclingStartSaved(normalized));
+      return true;
+    },
+    [commitSettingsState, persistSettingsSafely, showNotice]
+  );
+
   useEffect(() => {
     return () => {
       if (accentSaveTimerRef.current !== null) {
@@ -1114,6 +1135,7 @@ export function useRideSync() {
     toggleAutoScan,
     toggleShowChineseName,
     updateAppName,
+    updateCyclingStartDate,
     randomizeAccentColor,
     resetAccentColor,
     uploadAndGenerateCustomBike,

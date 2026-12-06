@@ -344,6 +344,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   language: 'zh',
   appName: 'looraysRideSync',
   showChineseName: true,
+  cyclingStartDate: '2026-10-11',
   accentColor: null,
   authorizedFolderLabel: null,
   authorizedFolderUri: null,

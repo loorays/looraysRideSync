@@ -41,6 +41,7 @@ export default function App() {
     toggleAutoScan,
     toggleShowChineseName,
     updateAppName,
+    updateCyclingStartDate,
     randomizeAccentColor,
     resetAccentColor,
     uploadAndGenerateCustomBike,
@@ -78,8 +79,17 @@ export default function App() {
         className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[620px]"
       />
 
-      {/* Mobile Compact Header with Logo & clean Language Switch */}
-      <header className="lg:hidden sticky top-0 z-30 min-h-14 py-2 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
+      {isLoading ? (
+        <div className="relative z-10 flex-1 min-h-screen flex flex-col items-center justify-center gap-3 px-6">
+          <AppLogo className="w-12 h-12 rounded-[14px] shadow-[0_6px_18px_rgb(var(--accent-rgb)/0.25)]" />
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {t.toast.loadingDb}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Mobile Compact Header with Logo & clean Language Switch */}
+          <header className="lg:hidden sticky top-0 z-30 min-h-14 py-2 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
         <div className="flex items-center gap-2.5 min-w-0">
           <AppLogo
             className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
@@ -91,19 +101,17 @@ export default function App() {
                 : 'Click: random theme color · Hold: reset'
             }
           />
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap truncate">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap truncate">
               {t.appName}
             </span>
             {(settings.showChineseName ?? true) && (
               <>
                 <span
                   aria-hidden="true"
-                  className="text-slate-300 dark:text-slate-600 font-normal text-[16px] leading-none select-none shrink-0"
-                >
-                  |
-                </span>
-                <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
+                  className="h-4 w-[1px] bg-slate-300 dark:bg-slate-600 shrink-0"
+                />
+                <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap shrink-0">
                   骑步
                 </span>
               </>
@@ -174,17 +182,12 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {isLoading ? (
-            <div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
-              {t.toast.loadingDb}
-            </div>
-          ) : (
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.14 }}
-            >
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.14 }}
+          >
               {activeTab === 'dashboard' && (
                 <DashboardPage
                   rides={rides}
@@ -213,6 +216,7 @@ export default function App() {
                   customBikeFlipped={settings.customBikeFlipped}
                   customLogoUrl={settings.customLogoDataUrl}
                   customModelText={settings.customBikeModel}
+                  cyclingStartDate={settings.cyclingStartDate}
                 />
               )}
 
@@ -270,6 +274,7 @@ export default function App() {
                   onChangeLanguage={(language) => void updateLanguage(language)}
                   onUpdateAppName={(prefix) => updateAppName(prefix)}
                   onToggleShowChineseName={(enabled) => void toggleShowChineseName(enabled)}
+                  onUpdateCyclingStartDate={(dateStr) => void updateCyclingStartDate(dateStr)}
                   onAuthorizeFolder={() => void authorizeFolder()}
                   onScanNow={() => void scanFolderNow()}
                   onToggleAutoScan={(enabled) => void toggleAutoScan(enabled)}
@@ -277,9 +282,10 @@ export default function App() {
                 />
               )}
             </motion.div>
-          )}
-        </div>
-      </main>
+          </div>
+        </main>
+      </>
+      )}
 
       <RideDetailSheet
         ride={inspectingRide}

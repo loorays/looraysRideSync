@@ -91,19 +91,17 @@ export function BottomNav({
                   : 'Click: random theme color · Hold: reset'
               }
             />
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap truncate">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap truncate">
                 {t.appName}
               </span>
               {showChineseName && (
                 <>
                   <span
                     aria-hidden="true"
-                    className="text-slate-300 dark:text-slate-600 font-normal text-[15px] leading-none select-none shrink-0"
-                  >
-                    |
-                  </span>
-                  <span className="text-[16px] font-bold tracking-tight text-[#1A1D24] dark:text-white whitespace-nowrap shrink-0">
+                    className="h-4 w-[1px] bg-slate-300 dark:bg-slate-600 shrink-0"
+                  />
+                  <span className="text-[16px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap shrink-0">
                     骑步
                   </span>
                 </>

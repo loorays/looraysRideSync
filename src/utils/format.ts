@@ -181,3 +181,33 @@ export function formatSportName(
       return sport;
   }
 }
+
+export const DEFAULT_CYCLING_START_DATE = '2026-10-11';
+
+export function normalizeCyclingStartDate(value: string | null | undefined): string {
+  if (!value) return DEFAULT_CYCLING_START_DATE;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return DEFAULT_CYCLING_START_DATE;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return DEFAULT_CYCLING_START_DATE;
+  }
+  return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+export function computeRidingDaysSince(startDateStr: string | null | undefined): number {
+  const normalized = normalizeCyclingStartDate(startDateStr);
+  const [y, m, d] = normalized.split('-').map(Number);
+  const start = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.round((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+}
+

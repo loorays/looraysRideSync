@@ -255,7 +255,7 @@ export function TelemetryLandscapeModal({
 
     const w = 960;
     const h = 320;
-    const padY = 18;
+    const padY = 24;
 
     const rawValues = sampled.map((item) =>
       activeConfig.extract(item.point, item.origIndex, pointGrades)
@@ -458,21 +458,25 @@ export function TelemetryLandscapeModal({
 
   const gradId = `landscape-telemetry-grad-${activeConfig.id}`;
 
-  const portraitPadX = Math.min(18, Math.max(12, Math.round(viewport.vw * 0.032)));
-  const portraitPadY = Math.min(22, Math.max(14, Math.round(viewport.vh * 0.024)));
+  const outerPad = isPortrait
+    ? Math.min(52, Math.max(38, Math.round(viewport.vw * 0.1)))
+    : Math.min(80, Math.max(52, Math.round(Math.min(viewport.vw, viewport.vh) * 0.09)));
 
   const containerStyle = isPortrait
     ? {
-        width: `${Math.max(280, viewport.vh - portraitPadY * 2)}px`,
-        height: `${Math.max(240, viewport.vw - portraitPadX * 2)}px`,
+        width: `${Math.max(260, viewport.vh - outerPad * 2)}px`,
+        height: `${Math.max(220, viewport.vw - outerPad * 2)}px`,
         transform: 'rotate(90deg)',
       }
-    : undefined;
+    : {
+        width: `${Math.max(320, viewport.vw - outerPad * 2)}px`,
+        height: `${Math.max(260, viewport.vh - outerPad * 2)}px`,
+      };
 
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[120] bg-slate-950/32 dark:bg-black/55 backdrop-blur-xl flex items-center justify-center overflow-hidden p-3.5 sm:p-6"
+      className="fixed inset-0 z-[120] bg-slate-950/32 dark:bg-black/55 backdrop-blur-xl flex items-center justify-center overflow-hidden p-0"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'zh' ? '横屏波形详情' : 'Landscape Telemetry Inspector'}
@@ -480,14 +484,12 @@ export function TelemetryLandscapeModal({
       <div
         style={containerStyle}
         onClick={(e) => e.stopPropagation()}
-        className={`flex flex-col bg-white/90 dark:bg-[#10151D]/88 backdrop-blur-2xl text-[#111827] dark:text-white border border-black/[0.08] dark:border-white/[0.1] shadow-[0_24px_70px_rgba(15,23,42,0.2)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)] overflow-hidden ${
-          isPortrait
-            ? 'shrink-0 rounded-[24px] px-5 py-3.5'
-            : 'w-full max-w-[1140px] h-full max-h-[84vh] rounded-[28px] px-7 py-5'
+        className={`flex flex-col shrink-0 bg-white/90 dark:bg-[#10151D]/88 backdrop-blur-2xl text-[#111827] dark:text-white border border-black/[0.08] dark:border-white/[0.1] shadow-[0_24px_70px_rgba(15,23,42,0.2)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)] overflow-hidden ${
+          isPortrait ? 'rounded-[28px] p-6' : 'rounded-[32px] px-10 py-8'
         }`}
       >
         {/* Minimal Single Header Strip: Quiet Metric Tabs + Single Live Readout + Ghost Zoom/Close */}
-        <header className="flex items-center justify-between gap-4 shrink-0 pb-3 border-b border-black/[0.06] dark:border-white/[0.07]">
+        <header className="flex items-center justify-between gap-4 shrink-0 pb-3.5 border-b border-black/[0.06] dark:border-white/[0.07]">
           <nav className="flex items-center gap-5 overflow-x-auto no-scrollbar">
             {availableSeries.map((cfg) => {
               const active = cfg.id === activeConfig.id;
@@ -644,7 +646,7 @@ export function TelemetryLandscapeModal({
               </div>
 
               {/* Minimal Bottom X-Axis: 3 Clean Distance Anchors */}
-              <div className="pl-11 pt-2 flex items-center justify-between text-[10px] font-semibold tabular-nums text-[#334155] dark:text-[#CBD5E1] select-none shrink-0">
+              <div className="pl-11 pt-2.5 flex items-center justify-between text-[10px] font-semibold tabular-nums text-[#334155] dark:text-[#CBD5E1] select-none shrink-0">
                 <span>{viewStartDistKm.toFixed(isZoomed ? 2 : 1)} km</span>
                 <span>{viewMidDistKm.toFixed(isZoomed ? 2 : 1)} km</span>
                 <span>{viewEndDistKm.toFixed(isZoomed ? 2 : 1)} km</span>

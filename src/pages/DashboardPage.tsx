@@ -13,6 +13,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '@/src/components/AppIcon';
 import { ErrorBoundary } from '@/src/components/ErrorBoundary';
@@ -26,6 +27,7 @@ import { RideTelemetryCharts } from '@/src/components/RideTelemetryCharts';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { BikeHeroMode, BikeHeroStyle, CustomBike3DSpec, RideRecord } from '@/src/types/ride';
 import {
+  computeRidingDaysSince,
   formatCadence,
   formatDeviceName,
   formatDistanceKm,
@@ -63,6 +65,7 @@ interface DashboardPageProps {
   customBikeFlipped?: boolean;
   customLogoUrl?: string | null;
   customModelText?: string | null;
+  cyclingStartDate?: string | null;
 }
 
 function buildSmoothSvgCurve(
@@ -135,16 +138,16 @@ function SwitcherRideRow({
 
   return (
     <div
-      className={`flex items-center gap-1 pr-2 transition-colors ${
+      className={`flex items-center gap-1 pr-1.5 rounded-xl transition-colors ${
         selected
-          ? 'bg-[rgb(var(--accent-rgb)/0.1)] text-[var(--accent)]'
-          : 'hover:bg-[#F7F4F3] dark:hover:bg-slate-800/60 text-[#1E222B] dark:text-slate-200'
+          ? 'bg-[rgb(var(--accent-rgb)/0.12)] text-[var(--accent)]'
+          : 'hover:bg-slate-100/90 dark:hover:bg-slate-800/80 text-[#1E222B] dark:text-slate-200'
       }`}
     >
       <button
         type="button"
         onClick={onSelect}
-        className="min-w-0 flex-1 pl-3.5 pr-1 py-2.5 text-left cursor-pointer"
+        className="min-w-0 flex-1 pl-3 pr-1 py-2.5 text-left cursor-pointer"
       >
         <div className="text-xs font-semibold truncate leading-snug">
           {formatRideDisplayTitle(ride, lang)}
@@ -158,7 +161,7 @@ function SwitcherRideRow({
         </div>
       </button>
 
-      {selected && <Check className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />}
+      {selected && <Check className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" strokeWidth={2.4} />}
 
       <button
         type="button"
@@ -168,7 +171,7 @@ function SwitcherRideRow({
           e.stopPropagation();
           onDelete();
         }}
-        className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+        className="w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
       >
         <Trash2 className="w-3.5 h-3.5" strokeWidth={2} />
       </button>
@@ -200,6 +203,7 @@ export function DashboardPage({
   customBikeFlipped = false,
   customLogoUrl = null,
   customModelText = null,
+  cyclingStartDate = null,
 }: DashboardPageProps) {
   const distSparkGradId = useId();
   const calSparkGradId = useId();
@@ -244,12 +248,10 @@ export function DashboardPage({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [switcherOpen]);
 
-  const ridingDays = useMemo(() => {
-    const start = new Date(2026, 9, 11); // 2026-10-11
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    return Math.max(0, Math.round((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-  }, []);
+  const ridingDays = useMemo(
+    () => computeRidingDaysSince(cyclingStartDate),
+    [cyclingStartDate]
+  );
 
   const {
     totalDistanceMeters,
@@ -920,49 +922,64 @@ export function DashboardPage({
             type="button"
             disabled={rides.length === 0}
             onClick={() => setSwitcherOpen((o) => !o)}
-            className="w-full min-h-[44px] px-2 sm:px-4 py-2 rounded-2xl bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800 shadow-[0_4px_14px_rgba(15,23,42,0.035)] dark:shadow-none hover:bg-white dark:hover:bg-slate-800/80 disabled:opacity-50 text-[#2A2D34] dark:text-slate-200 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            aria-haspopup="listbox"
+            aria-expanded={switcherOpen}
+            className={`w-full min-h-[44px] px-2 sm:px-4 py-2 rounded-2xl bg-white/95 dark:bg-[#14181F] border shadow-[0_4px_14px_rgba(15,23,42,0.035)] dark:shadow-none hover:bg-white dark:hover:bg-slate-800/80 disabled:opacity-50 text-[#2A2D34] dark:text-slate-200 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              switcherOpen
+                ? 'border-[rgb(var(--accent-rgb)/0.55)] ring-2 ring-[rgb(var(--accent-rgb)/0.2)]'
+                : 'border-white/90 dark:border-slate-800'
+            }`}
           >
             <span>{t.dashboard.switchFit}</span>
             <ChevronDown
-              className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+              className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-200 ${
                 switcherOpen ? 'rotate-180' : ''
               }`}
               strokeWidth={2}
             />
           </button>
 
-          {switcherOpen && (
-            <div className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] z-30 rounded-2xl bg-white dark:bg-[#14181F] border border-black/[0.06] dark:border-slate-800 shadow-xl py-1.5 max-h-80 overflow-y-auto divide-y divide-slate-100/80 dark:divide-slate-800/60">
-              {rides.length === 0 ? (
-                <div className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 text-center">
-                  {t.dashboard.noSwitchFit}
-                </div>
-              ) : (
-                rides.map((r) => (
-                  <SwitcherRideRow
-                    key={r.id}
-                    ride={r}
-                    selected={r.id === activeRide?.id}
-                    lang={lang}
-                    t={t}
-                    onSelect={() => {
-                      setDisplayedRideId(r.id);
-                      setSwitcherOpen(false);
-                    }}
-                    onDelete={() => {
-                      if (displayedRideId === r.id) {
-                        setDisplayedRideId(null);
-                      }
-                      onDeleteRide(r.id);
-                      if (rides.length <= 1) {
+          <AnimatePresence>
+            {switcherOpen && (
+              <motion.div
+                role="listbox"
+                initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] z-30 rounded-2xl bg-white/96 dark:bg-[#161B23]/96 backdrop-blur-xl border border-black/[0.07] dark:border-slate-700/80 shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.55)] p-1.5 max-h-80 overflow-y-auto space-y-0.5"
+              >
+                {rides.length === 0 ? (
+                  <div className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 text-center">
+                    {t.dashboard.noSwitchFit}
+                  </div>
+                ) : (
+                  rides.map((r) => (
+                    <SwitcherRideRow
+                      key={r.id}
+                      ride={r}
+                      selected={r.id === activeRide?.id}
+                      lang={lang}
+                      t={t}
+                      onSelect={() => {
+                        setDisplayedRideId(r.id);
                         setSwitcherOpen(false);
-                      }
-                    }}
-                  />
-                ))
-              )}
-            </div>
-          )}
+                      }}
+                      onDelete={() => {
+                        if (displayedRideId === r.id) {
+                          setDisplayedRideId(null);
+                        }
+                        onDeleteRide(r.id);
+                        if (rides.length <= 1) {
+                          setSwitcherOpen(false);
+                        }
+                      }}
+                    />
+                  ))
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </section>
 

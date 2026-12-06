@@ -3,7 +3,7 @@
 
 @layer base {
   :root {
-    --font-unified: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+    --font-unified: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
     --accent: #FC4C02;
     --accent-hover: #E34402;
     --accent-light: #FF6B2B;
@@ -31,29 +31,6 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-/* Google Material Symbols Rounded */
-.material-symbols-rounded {
-  font-family: 'Material Symbols Rounded';
-  font-weight: normal;
-  font-style: normal;
-  line-height: 1;
-  letter-spacing: normal;
-  text-transform: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  word-wrap: normal;
-  direction: ltr;
-  -webkit-font-smoothing: antialiased;
-  font-variation-settings: 'FILL' 0, 'wght' 450, 'GRAD' 0, 'opsz' 24;
-  user-select: none;
-}
-
-.material-symbols-rounded.icon-filled {
-  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
 }
 
 /* Safe area padding utility for Android/Capacitor edge-to-edge */

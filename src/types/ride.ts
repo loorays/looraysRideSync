@@ -105,6 +105,7 @@ export interface AppSettings {
   language: 'zh' | 'en';
   appName: string;
   showChineseName?: boolean;
+  cyclingStartDate?: string | null;
   accentColor: string | null;
   authorizedFolderLabel: string | null;
   authorizedFolderUri: string | null;
