@@ -106,6 +106,10 @@ export interface AppSettings {
   appName: string;
   showChineseName?: boolean;
   cyclingStartDate?: string | null;
+  hasSeenLogoGuide?: boolean;
+  age?: number | null;
+  ftpWatts?: number | null;
+  maxHeartRateBpm?: number | null;
   accentColor: string | null;
   authorizedFolderLabel: string | null;
   authorizedFolderUri: string | null;

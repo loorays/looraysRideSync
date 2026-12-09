@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppLogo } from '@/src/components/AppLogo';
 import { BottomNav } from '@/src/components/BottomNav';
+import { LogoGuideBubble } from '@/src/components/LogoGuideBubble';
 import { RideDetailSheet } from '@/src/components/RideDetailSheet';
 import { useRideSync } from '@/src/hooks/useRideSync';
 import { ActivitiesPage } from '@/src/pages/ActivitiesPage';
@@ -11,10 +12,31 @@ import { SettingsPage } from '@/src/pages/SettingsPage';
 import { UploadPage } from '@/src/pages/UploadPage';
 import type { AppTab, RideRecord } from '@/src/types/ride';
 import { isUploadPending } from '@/src/utils/format';
+import { resolveAthleteThresholds } from '@/src/utils/rideAnalytics';
+
+const LOGO_GUIDE_SEEN_KEY = 'ridesync_logo_guide_seen_v1';
+
+function hasSeenLogoGuide(): boolean {
+  try {
+    return window.localStorage.getItem(LOGO_GUIDE_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markLogoGuideSeen(): void {
+  try {
+    window.localStorage.setItem(LOGO_GUIDE_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [inspectingRide, setInspectingRide] = useState<RideRecord | null>(null);
+  const [showLogoGuide, setShowLogoGuide] = useState(false);
+  const logoGuideTriggeredRef = useRef(false);
 
   const {
     rides,
@@ -42,6 +64,7 @@ export default function App() {
     toggleShowChineseName,
     updateAppName,
     updateCyclingStartDate,
+    updateUserAge,
     randomizeAccentColor,
     resetAccentColor,
     uploadAndGenerateCustomBike,
@@ -57,6 +80,30 @@ export default function App() {
 
   const pendingCount = rides.filter((r) => isUploadPending(r.status)).length;
   const latestRide = rides[0] ?? null;
+  const athleteThresholds = useMemo(
+    () =>
+      resolveAthleteThresholds(
+        rides,
+        settings.ftpWatts,
+        settings.maxHeartRateBpm,
+        settings.age
+      ),
+    [rides, settings.ftpWatts, settings.maxHeartRateBpm, settings.age]
+  );
+
+  const dismissLogoGuide = useCallback(() => {
+    markLogoGuideSeen();
+    setShowLogoGuide(false);
+  }, []);
+
+  useEffect(() => {
+    if (isLoading || activeTab !== 'dashboard') return;
+    if (logoGuideTriggeredRef.current) return;
+    if (hasSeenLogoGuide()) return;
+    logoGuideTriggeredRef.current = true;
+    markLogoGuideSeen();
+    setShowLogoGuide(true);
+  }, [isLoading, activeTab]);
 
   const handleQuickUpload = (ride: RideRecord) => {
     setActiveTab('upload');
@@ -68,7 +115,7 @@ export default function App() {
   };
 
   return (
-    <div lang={lang === 'zh' ? 'zh-CN' : 'en'} className="ridesync-app min-h-screen bg-[#FAF8F7] dark:bg-[#0B0D10] text-[#15181E] dark:text-slate-100 flex flex-col lg:flex-row relative">
+    <div className="min-h-screen bg-[#FAF8F7] dark:bg-[#0B0D10] text-[#15181E] dark:text-slate-100 flex flex-col lg:flex-row relative">
       {/* Ambient layered gradient backdrop for iOS frosted-glass card refraction */}
       <div
         aria-hidden="true"
@@ -91,18 +138,31 @@ export default function App() {
           {/* Mobile Compact Header with Logo & clean Language Switch */}
           <header className="lg:hidden sticky top-0 z-30 min-h-14 py-2 px-4 bg-[#FAF8F7]/90 dark:bg-[#11151B]/95 backdrop-blur-md flex items-center justify-between pt-safe">
         <div className="flex items-center gap-2.5 min-w-0">
-          <AppLogo
-            className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
-            onRandomizeTheme={() => void randomizeAccentColor()}
-            onResetTheme={() => void resetAccentColor()}
-            title={
-              lang === 'zh'
-                ? '点击随机改变主题色 · 长按恢复默认'
-                : 'Click: random theme color · Hold: reset'
-            }
-          />
+          <div className="relative shrink-0">
+            <AppLogo
+              className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
+              onRandomizeTheme={() => {
+                dismissLogoGuide();
+                void randomizeAccentColor();
+              }}
+              onResetTheme={() => {
+                dismissLogoGuide();
+                void resetAccentColor();
+              }}
+              title={
+                lang === 'zh'
+                  ? '点击随机改变主题色 · 长按恢复默认'
+                  : 'Click: random theme color · Hold: reset'
+              }
+            />
+            <LogoGuideBubble
+              open={showLogoGuide}
+              t={t}
+              onDismiss={dismissLogoGuide}
+            />
+          </div>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="min-w-0 truncate text-[18px] leading-[1.5] font-bold tracking-tight text-[#1A1D24] dark:text-white">
+            <span className="text-[18px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-[1.35] whitespace-nowrap truncate">
               {t.appName}
             </span>
             {(settings.showChineseName ?? true) && (
@@ -111,7 +171,7 @@ export default function App() {
                   aria-hidden="true"
                   className="h-4 w-[1px] bg-slate-300 dark:bg-slate-600 shrink-0"
                 />
-                <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap shrink-0">
+                <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-[1.35] whitespace-nowrap shrink-0">
                   骑步
                 </span>
               </>
@@ -143,9 +203,17 @@ export default function App() {
         pendingCount={pendingCount}
         lang={lang}
         onToggleLanguage={toggleLanguage}
-        onRandomizeTheme={() => void randomizeAccentColor()}
-        onResetTheme={() => void resetAccentColor()}
+        onRandomizeTheme={() => {
+          dismissLogoGuide();
+          void randomizeAccentColor();
+        }}
+        onResetTheme={() => {
+          dismissLogoGuide();
+          void resetAccentColor();
+        }}
         showChineseName={settings.showChineseName ?? true}
+        showLogoGuide={showLogoGuide}
+        onDismissLogoGuide={dismissLogoGuide}
         t={t}
       />
 
@@ -217,6 +285,7 @@ export default function App() {
                   customLogoUrl={settings.customLogoDataUrl}
                   customModelText={settings.customBikeModel}
                   cyclingStartDate={settings.cyclingStartDate}
+                  athleteThresholds={athleteThresholds}
                 />
               )}
 
@@ -266,6 +335,7 @@ export default function App() {
               {activeTab === 'settings' && (
                 <SettingsPage
                   settings={settings}
+                  athleteThresholds={athleteThresholds}
                   dbStats={dbStats}
                   isProcessing={isProcessing}
                   lang={lang}
@@ -275,6 +345,7 @@ export default function App() {
                   onUpdateAppName={(prefix) => updateAppName(prefix)}
                   onToggleShowChineseName={(enabled) => void toggleShowChineseName(enabled)}
                   onUpdateCyclingStartDate={(dateStr) => void updateCyclingStartDate(dateStr)}
+                  onUpdateAge={(age) => updateUserAge(age)}
                   onAuthorizeFolder={() => void authorizeFolder()}
                   onScanNow={() => void scanFolderNow()}
                   onToggleAutoScan={(enabled) => void toggleAutoScan(enabled)}
@@ -289,6 +360,7 @@ export default function App() {
 
       <RideDetailSheet
         ride={inspectingRide}
+        athleteThresholds={athleteThresholds}
         lang={lang}
         t={t}
         onClose={() => setInspectingRide(null)}

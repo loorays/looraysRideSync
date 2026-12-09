@@ -15,6 +15,9 @@ import android.util.Base64
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.documentfile.provider.DocumentFile
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -412,6 +415,32 @@ class RideSyncPlugin : Plugin() {
                 call.reject("Failed to share image: ${e.message}")
             }
         }.start()
+    }
+
+    @PluginMethod
+    fun setStatusBarHidden(call: PluginCall) {
+        val hidden = call.getBoolean("hidden", false) ?: false
+        val hostActivity = activity
+        if (hostActivity == null) {
+            call.resolve(JSObject().put("hidden", false))
+            return
+        }
+        hostActivity.runOnUiThread {
+            try {
+                val window = hostActivity.window
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                if (hidden) {
+                    controller.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                call.resolve(JSObject().put("hidden", hidden))
+            } catch (e: Exception) {
+                call.resolve(JSObject().put("hidden", false))
+            }
+        }
     }
 
     private fun decodeBase64Payload(raw: String): ByteArray {

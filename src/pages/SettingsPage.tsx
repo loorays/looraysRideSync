@@ -6,6 +6,7 @@ import { AppIcon } from '@/src/components/AppIcon';
 import { DatePickerDropdown } from '@/src/components/DatePickerDropdown';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { AppSettings, ThemeMode } from '@/src/types/ride';
+import type { AthleteThresholds } from '@/src/utils/rideAnalytics';
 import {
   computeRidingDaysSince,
   DEFAULT_CYCLING_START_DATE,
@@ -19,6 +20,7 @@ const APP_AUTHOR = 'loorays';
 
 interface SettingsPageProps {
   settings: AppSettings;
+  athleteThresholds?: AthleteThresholds;
   dbStats: { recordCount: number; dbBytes: number };
   isProcessing: boolean;
   lang: Language;
@@ -28,6 +30,7 @@ interface SettingsPageProps {
   onUpdateAppName: (prefix: string) => Promise<boolean>;
   onToggleShowChineseName: (enabled: boolean) => void;
   onUpdateCyclingStartDate: (dateStr: string) => void;
+  onUpdateAge: (age: number | null) => Promise<boolean> | void;
   onAuthorizeFolder: () => void;
   onScanNow: () => void;
   onToggleAutoScan: (enabled: boolean) => void;
@@ -36,6 +39,7 @@ interface SettingsPageProps {
 
 export function SettingsPage({
   settings,
+  athleteThresholds,
   dbStats,
   isProcessing,
   lang,
@@ -45,6 +49,7 @@ export function SettingsPage({
   onUpdateAppName,
   onToggleShowChineseName,
   onUpdateCyclingStartDate,
+  onUpdateAge,
   onAuthorizeFolder,
   onScanNow,
   onToggleAutoScan,
@@ -55,6 +60,10 @@ export function SettingsPage({
   const [nameError, setNameError] = useState(false);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [ageInput, setAgeInput] = useState(() =>
+    settings.age ? String(settings.age) : ''
+  );
+  const [ageError, setAgeError] = useState(false);
   const datePickerRef = useRef<HTMLDivElement | null>(null);
   const resolvedStartDate = normalizeCyclingStartDate(settings.cyclingStartDate);
   const ridingDaysPreview = computeRidingDaysSince(resolvedStartDate);
@@ -62,6 +71,11 @@ export function SettingsPage({
     const [y, m, d] = resolvedStartDate.split('-').map(Number);
     return lang === 'zh' ? `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}` : resolvedStartDate;
   })();
+
+  useEffect(() => {
+    setAgeInput(settings.age ? String(settings.age) : '');
+    setAgeError(false);
+  }, [settings.age]);
 
   useEffect(() => {
     if (!showDatePicker) return;
@@ -92,6 +106,32 @@ export function SettingsPage({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [showDisclaimer]);
+
+  const parsedAge = ageInput.trim() ? Number(ageInput.trim()) : null;
+  const isAgeValid =
+    parsedAge !== null &&
+    Number.isInteger(parsedAge) &&
+    parsedAge >= 10 &&
+    parsedAge <= 100;
+  const previewMaxHr = isAgeValid
+    ? Math.max(120, Math.min(210, 220 - parsedAge))
+    : settings.age
+    ? Math.max(120, Math.min(210, 220 - settings.age))
+    : null;
+
+  const handleSaveAge = async () => {
+    if (!ageInput.trim()) {
+      setAgeError(false);
+      await onUpdateAge(null);
+      return;
+    }
+    if (!isAgeValid) {
+      setAgeError(true);
+      return;
+    }
+    setAgeError(false);
+    await onUpdateAge(parsedAge);
+  };
 
   const isPrefixValid = /^[A-Za-z0-9]+$/.test(prefixInput.trim());
 
@@ -261,6 +301,77 @@ export function SettingsPage({
             onSelect={(nextDate) => onUpdateCyclingStartDate(nextDate)}
           />
         </div>
+      </section>
+
+      {/* Age (used to calculate Max Heart Rate = 220 - age) */}
+      <section className="p-5 rounded-[24px] bg-white/95 dark:bg-[#14181F] border border-white/90 dark:border-slate-800/90 shadow-[0_6px_22px_rgba(15,23,42,0.04)] dark:shadow-none space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
+            {t.settings.ageTitle}
+          </h2>
+          <span className="text-xs font-semibold text-[var(--accent)] tabular-nums shrink-0">
+            {previewMaxHr !== null
+              ? t.settings.ageMaxHrPreview(previewMaxHr)
+              : t.settings.ageAutoPreview(athleteThresholds?.maxHeartRateBpm ?? 190)}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <div
+            className={`flex-1 min-w-0 flex items-center rounded-2xl border bg-slate-50 dark:bg-[#0F1319] overflow-hidden transition-colors ${
+              ageError || (ageInput.trim().length > 0 && !isAgeValid)
+                ? 'border-rose-400 focus-within:ring-2 focus-within:ring-rose-400/25'
+                : 'border-slate-200 dark:border-slate-800 focus-within:ring-2 focus-within:ring-[rgb(var(--accent-rgb)/0.35)]'
+            }`}
+          >
+            <input
+              type="number"
+              inputMode="numeric"
+              min={10}
+              max={100}
+              value={ageInput}
+              placeholder={t.settings.agePlaceholder}
+              onChange={(e) => {
+                setAgeInput(e.target.value);
+                if (ageError) setAgeError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleSaveAge();
+              }}
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 bg-transparent text-sm font-medium tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+            />
+            <span className="pr-3.5 text-xs font-medium text-slate-400 dark:text-slate-500 select-none shrink-0">
+              {t.settings.ageUnit}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={ageInput.trim().length > 0 && !isAgeValid}
+            onClick={() => void handleSaveAge()}
+            className="min-h-[44px] px-5 py-2 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {lang === 'zh' ? '保存' : 'Save'}
+          </button>
+
+          {settings.age !== null && settings.age !== undefined && (
+            <button
+              type="button"
+              onClick={() => {
+                setAgeInput('');
+                setAgeError(false);
+                void onUpdateAge(null);
+              }}
+              className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {lang === 'zh' ? '自动' : 'Auto'}
+            </button>
+          )}
+        </div>
+
+        {(ageError || (ageInput.trim().length > 0 && !isAgeValid)) && (
+          <p className="text-xs text-rose-500 dark:text-rose-400">{t.settings.ageInvalid}</p>
+        )}
       </section>
 
       {/* Language Switcher */}

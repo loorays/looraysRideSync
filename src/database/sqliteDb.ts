@@ -109,6 +109,29 @@ function createSchema(db: Database): void {
   `);
 }
 
+function isValidWasmBytes(buf: ArrayBuffer): boolean {
+  if (buf.byteLength < 8) return false;
+  const header = new Uint8Array(buf, 0, 4);
+  return header[0] === 0x00 && header[1] === 0x61 && header[2] === 0x73 && header[3] === 0x6d;
+}
+
+async function fetchValidWasmBinary(candidates: string[]): Promise<ArrayBuffer | null> {
+  for (const url of candidates) {
+    if (!url) continue;
+    try {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok) continue;
+      const buf = await res.arrayBuffer();
+      if (isValidWasmBytes(buf)) {
+        return buf;
+      }
+    } catch {
+      // Try next candidate URL
+    }
+  }
+  return null;
+}
+
 export async function getSqliteDb(): Promise<Database> {
   if (dbInstance) return dbInstance;
   if (initPromise) return initPromise;
@@ -116,9 +139,18 @@ export async function getSqliteDb(): Promise<Database> {
   initPromise = (async () => {
     try {
       if (!sqlPromise) {
-        sqlPromise = initSqlJs({
-          locateFile: () => wasmUrl,
-        });
+        const wasmBinary = await fetchValidWasmBinary([
+          '/sql-wasm.wasm',
+          './sql-wasm.wasm',
+          wasmUrl,
+        ]);
+        if (wasmBinary) {
+          sqlPromise = initSqlJs({ wasmBinary });
+        } else {
+          const inlineMod = await import('sql.js/dist/sql-wasm-inline.js');
+          const initInline = (inlineMod.default ?? inlineMod) as typeof initSqlJs;
+          sqlPromise = initInline();
+        }
       }
       const SQL = await sqlPromise;
       const saved = await loadSavedDbBytes();
@@ -345,6 +377,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   appName: 'looraysRideSync',
   showChineseName: true,
   cyclingStartDate: '2026-10-11',
+  hasSeenLogoGuide: false,
+  age: null,
+  ftpWatts: null,
+  maxHeartRateBpm: null,
   accentColor: null,
   authorizedFolderLabel: null,
   authorizedFolderUri: null,

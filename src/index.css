@@ -3,7 +3,7 @@
 
 @layer base {
   :root {
-    --font-unified: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    --font-unified: 'FZLanTingHeiS-R-GB', 'HarmonyOS Sans SC', 'MiSans', 'OPPO Sans', 'Source Han Sans SC', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'PingFang SC', system-ui, -apple-system, sans-serif;
     --accent: #FC4C02;
     --accent-hover: #E34402;
     --accent-light: #FF6B2B;
@@ -17,6 +17,15 @@
   body {
     font-family: var(--font-unified);
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html[lang="zh-CN"] body,
+  html[lang="zh-CN"] button,
+  html[lang="zh-CN"] input,
+  html[lang="zh-CN"] select,
+  html[lang="zh-CN"] textarea {
+    font-family: var(--font-unified);
+    letter-spacing: 0.02em;
   }
 
   h1,
@@ -36,6 +45,14 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+html[lang="zh-CN"] .tracking-tight {
+  letter-spacing: 0.008em;
+}
+
+html[lang="zh-CN"] .tabular-nums {
+  letter-spacing: 0;
 }
 
 /* Safe area padding utility for Android/Capacitor edge-to-edge */

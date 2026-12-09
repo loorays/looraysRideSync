@@ -40,6 +40,7 @@ export interface RideSyncNativePlugin {
     fileName: string;
     title?: string;
   }): Promise<{ shared: boolean }>;
+  setStatusBarHidden(options: { hidden: boolean }): Promise<{ hidden: boolean }>;
 }
 
 export const RideSyncNative = registerPlugin<RideSyncNativePlugin>('RideSyncNative');

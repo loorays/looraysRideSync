@@ -1,6 +1,7 @@
 import { AppIcon } from '@/src/components/AppIcon';
 import { House, Route, Bike, CloudUpload, Settings, type LucideIcon } from 'lucide-react';
 import { AppLogo } from '@/src/components/AppLogo';
+import { LogoGuideBubble } from '@/src/components/LogoGuideBubble';
 import type { Language, Translations } from '@/src/i18n/translations';
 import type { AppTab } from '@/src/types/ride';
 
@@ -13,6 +14,8 @@ interface BottomNavProps {
   onRandomizeTheme?: () => void;
   onResetTheme?: () => void;
   showChineseName?: boolean;
+  showLogoGuide?: boolean;
+  onDismissLogoGuide?: () => void;
   t: Translations;
 }
 
@@ -25,6 +28,8 @@ export function BottomNav({
   onRandomizeTheme,
   onResetTheme,
   showChineseName = true,
+  showLogoGuide = false,
+  onDismissLogoGuide,
   t,
 }: BottomNavProps) {
   const navItems: { id: AppTab; label: string; Icon: LucideIcon }[] = [
@@ -82,18 +87,25 @@ export function BottomNav({
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-black/[0.06] dark:border-slate-800/90 bg-white/85 dark:bg-[#11151B] backdrop-blur-md px-5 py-7 justify-between">
         <div>
           <div className="px-2 mb-8 flex items-center gap-2.5">
-            <AppLogo
-              className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
-              onRandomizeTheme={onRandomizeTheme}
-              onResetTheme={onResetTheme}
-              title={
-                lang === 'zh'
-                  ? '点击随机改变主题色 · 长按恢复默认'
-                  : 'Click: random theme color · Hold: reset'
-              }
-            />
+            <div className="relative shrink-0">
+              <AppLogo
+                className="w-8 h-8 shrink-0 shadow-[0_4px_12px_rgb(var(--accent-rgb)/0.25)] rounded-[9px]"
+                onRandomizeTheme={onRandomizeTheme}
+                onResetTheme={onResetTheme}
+                title={
+                  lang === 'zh'
+                    ? '点击随机改变主题色 · 长按恢复默认'
+                    : 'Click: random theme color · Hold: reset'
+                }
+              />
+              <LogoGuideBubble
+                open={showLogoGuide}
+                t={t}
+                onDismiss={() => onDismissLogoGuide?.()}
+              />
+            </div>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap truncate">
+              <span className="text-[17px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-[1.35] whitespace-nowrap truncate">
                 {t.appName}
               </span>
               {showChineseName && (
@@ -102,7 +114,7 @@ export function BottomNav({
                     aria-hidden="true"
                     className="h-4 w-[1px] bg-slate-300 dark:bg-slate-600 shrink-0"
                   />
-                  <span className="text-[16px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-none whitespace-nowrap shrink-0">
+                  <span className="text-[16px] font-bold tracking-tight text-[#1A1D24] dark:text-white leading-[1.35] whitespace-nowrap shrink-0">
                     骑步
                   </span>
                 </>

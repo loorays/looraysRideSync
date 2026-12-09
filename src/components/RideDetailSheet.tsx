@@ -3,9 +3,11 @@ import { AppIcon } from '@/src/components/AppIcon';
 import { InteractiveGpsMap } from '@/src/components/InteractiveGpsMap';
 import { RidePosterModal } from '@/src/components/RidePosterModal';
 import { RideTelemetryCharts } from '@/src/components/RideTelemetryCharts';
+import { RideZonesCard } from '@/src/components/RideZonesCard';
 import type { Language, Translations } from '@/src/i18n/translations';
 import { triggerRawFitDownload } from '@/src/services/storage/fitFileStore';
 import type { RideRecord } from '@/src/types/ride';
+import type { AthleteThresholds } from '@/src/utils/rideAnalytics';
 import {
   formatCadence,
   formatDeviceName,
@@ -24,6 +26,7 @@ import { useRideLocation } from '@/src/utils/geocode';
 
 interface RideDetailSheetProps {
   ride: RideRecord | null;
+  athleteThresholds?: AthleteThresholds;
   lang: Language;
   t: Translations;
   onClose: () => void;
@@ -33,6 +36,12 @@ interface RideDetailSheetProps {
 
 export function RideDetailSheet({
   ride,
+  athleteThresholds = {
+    ftpWatts: 220,
+    ftpSource: 'auto',
+    maxHeartRateBpm: 190,
+    maxHrSource: 'auto',
+  },
   lang,
   t,
   onClose,
@@ -217,6 +226,14 @@ export function RideDetailSheet({
               chartKey={`sheet-${ride.id}`}
             />
           )}
+
+          {/* Power & Heart Rate Zone Distribution */}
+          <RideZonesCard
+            ride={ride}
+            thresholds={athleteThresholds}
+            lang={lang}
+            t={t}
+          />
 
           {/* Comprehensive Telemetry Grid */}
           <div>

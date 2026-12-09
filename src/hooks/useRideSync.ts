@@ -70,6 +70,10 @@ export function useRideSync() {
     appName: 'looraysRideSync',
     showChineseName: true,
     cyclingStartDate: DEFAULT_CYCLING_START_DATE,
+    hasSeenLogoGuide: false,
+    age: null,
+    ftpWatts: null,
+    maxHeartRateBpm: null,
     accentColor: null,
     authorizedFolderLabel: null,
     authorizedFolderUri: null,
@@ -219,8 +223,18 @@ export function useRideSync() {
     if (didBackfill) {
       [loadedRides, stats] = await Promise.all([listAllRides(), getSqliteStats()]);
     }
+    let seenLocal = false;
+    try {
+      seenLocal = window.localStorage.getItem('ridesync_logo_guide_seen_v1') === '1';
+    } catch {
+      // Ignore storage access errors
+    }
+    const mergedSettings =
+      seenLocal && !loadedSettings.hasSeenLogoGuide
+        ? { ...loadedSettings, hasSeenLogoGuide: true }
+        : loadedSettings;
     setRides(loadedRides);
-    commitSettingsState(loadedSettings);
+    commitSettingsState(mergedSettings);
     setDbStats(stats);
   }, [backfillLegacyDeviceNames, commitSettingsState]);
 
@@ -842,6 +856,53 @@ export function useRideSync() {
     [commitSettingsState, persistSettingsSafely, showNotice]
   );
 
+  const updateUserAge = useCallback(
+    async (age: number | null) => {
+      const curLang = settingsRef.current.language ?? 'zh';
+      if (age === null) {
+        const next: AppSettings = {
+          ...settingsRef.current,
+          age: null,
+          maxHeartRateBpm: null,
+        };
+        commitSettingsState(next);
+        await persistSettingsSafely(next);
+        showNotice('info', translations[curLang].settings.ageResetToast);
+        return true;
+      }
+      if (!Number.isFinite(age) || age < 10 || age > 100) {
+        return false;
+      }
+      const cleanAge = Math.round(age);
+      const maxHr = Math.max(120, Math.min(210, 220 - cleanAge));
+      const next: AppSettings = {
+        ...settingsRef.current,
+        age: cleanAge,
+        maxHeartRateBpm: null,
+      };
+      commitSettingsState(next);
+      await persistSettingsSafely(next);
+      showNotice('success', translations[curLang].settings.ageSaved(cleanAge, maxHr));
+      return true;
+    },
+    [commitSettingsState, persistSettingsSafely, showNotice]
+  );
+
+  const markLogoGuideSeen = useCallback(async () => {
+    try {
+      window.localStorage.setItem('ridesync_logo_guide_seen_v1', '1');
+    } catch {
+      // Ignore storage access errors
+    }
+    if (settingsRef.current.hasSeenLogoGuide) return;
+    const next: AppSettings = {
+      ...settingsRef.current,
+      hasSeenLogoGuide: true,
+    };
+    commitSettingsState(next);
+    await persistSettingsSafely(next);
+  }, [commitSettingsState, persistSettingsSafely]);
+
   useEffect(() => {
     return () => {
       if (accentSaveTimerRef.current !== null) {
@@ -1136,6 +1197,8 @@ export function useRideSync() {
     toggleShowChineseName,
     updateAppName,
     updateCyclingStartDate,
+    updateUserAge,
+    markLogoGuideSeen,
     randomizeAccentColor,
     resetAccentColor,
     uploadAndGenerateCustomBike,

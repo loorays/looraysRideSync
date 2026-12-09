@@ -24,7 +24,9 @@ import {
   RoadBikeInfoLabel,
 } from '@/src/components/RoadBike3DHero';
 import { RideTelemetryCharts } from '@/src/components/RideTelemetryCharts';
+import { RideZonesCard } from '@/src/components/RideZonesCard';
 import type { Language, Translations } from '@/src/i18n/translations';
+import type { AthleteThresholds } from '@/src/utils/rideAnalytics';
 import type { BikeHeroMode, BikeHeroStyle, CustomBike3DSpec, RideRecord } from '@/src/types/ride';
 import {
   computeRidingDaysSince,
@@ -66,6 +68,7 @@ interface DashboardPageProps {
   customLogoUrl?: string | null;
   customModelText?: string | null;
   cyclingStartDate?: string | null;
+  athleteThresholds?: AthleteThresholds;
 }
 
 function buildSmoothSvgCurve(
@@ -204,6 +207,12 @@ export function DashboardPage({
   customLogoUrl = null,
   customModelText = null,
   cyclingStartDate = null,
+  athleteThresholds = {
+    ftpWatts: 220,
+    ftpSource: 'auto',
+    maxHeartRateBpm: 190,
+    maxHrSource: 'auto',
+  },
 }: DashboardPageProps) {
   const distSparkGradId = useId();
   const calSparkGradId = useId();
@@ -1040,7 +1049,7 @@ export function DashboardPage({
             />
           </section>
 
-          {/* Ride Telemetry Charts, Extended Metrics & Strava Upload CTA */}
+          {/* Ride Telemetry Charts, Power/HR Zones, Extended Metrics & Strava Upload CTA */}
           <section className="p-0 bg-transparent border-0 shadow-none flex flex-col gap-4">
             <RideTelemetryCharts
               points={p?.gpsTrack ?? []}
@@ -1048,6 +1057,13 @@ export function DashboardPage({
               activeIndex={activeTrackIndex}
               onChangeActiveIndex={setActiveTrackIndex}
               chartKey={`dash-${activeRide.id}`}
+            />
+
+            <RideZonesCard
+              ride={activeRide}
+              thresholds={athleteThresholds}
+              lang={lang}
+              t={t}
             />
 
             {/* Expanded 12-Type Cycling Metrics Grid — populated first, missing ('—') last */}
