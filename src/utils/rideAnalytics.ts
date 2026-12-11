@@ -1,4 +1,5 @@
 import type { GpsPoint, RideRecord } from '@/src/types/ride';
+import { computeMaxHeartRateFromAge, DEFAULT_USER_AGE } from '@/src/utils/format';
 
 export interface AthleteThresholds {
   ftpWatts: number;
@@ -263,7 +264,7 @@ export function resolveAthleteThresholds(
     }
   }
 
-  let maxHeartRateBpm = 190;
+  let maxHeartRateBpm = computeMaxHeartRateFromAge(DEFAULT_USER_AGE);
   let maxHrSource: 'custom' | 'auto' = 'auto';
 
   if (
@@ -272,7 +273,7 @@ export function resolveAthleteThresholds(
     userAge >= 10 &&
     userAge <= 100
   ) {
-    maxHeartRateBpm = Math.max(120, Math.min(210, Math.round(220 - Math.round(userAge))));
+    maxHeartRateBpm = computeMaxHeartRateFromAge(userAge);
     maxHrSource = 'custom';
   } else if (
     typeof customMaxHrBpm === 'number' &&

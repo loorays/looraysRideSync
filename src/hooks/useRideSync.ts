@@ -42,7 +42,12 @@ import {
   processUploadedLogo,
 } from '@/src/utils/bikeImageProcessor';
 import { computeSha256Hex } from '@/src/utils/hash';
-import { DEFAULT_CYCLING_START_DATE, normalizeCyclingStartDate } from '@/src/utils/format';
+import {
+  computeMaxHeartRateFromAge,
+  DEFAULT_CYCLING_START_DATE,
+  DEFAULT_USER_AGE,
+  normalizeCyclingStartDate,
+} from '@/src/utils/format';
 import { applyAccentTokensToRoot, pickRandomAccentHex } from '@/src/utils/themeColor';
 
 export interface ToastNotice {
@@ -71,7 +76,7 @@ export function useRideSync() {
     showChineseName: true,
     cyclingStartDate: DEFAULT_CYCLING_START_DATE,
     hasSeenLogoGuide: false,
-    age: null,
+    age: DEFAULT_USER_AGE,
     ftpWatts: null,
     maxHeartRateBpm: null,
     accentColor: null,
@@ -862,7 +867,7 @@ export function useRideSync() {
       if (age === null) {
         const next: AppSettings = {
           ...settingsRef.current,
-          age: null,
+          age: DEFAULT_USER_AGE,
           maxHeartRateBpm: null,
         };
         commitSettingsState(next);
@@ -874,7 +879,7 @@ export function useRideSync() {
         return false;
       }
       const cleanAge = Math.round(age);
-      const maxHr = Math.max(120, Math.min(210, 220 - cleanAge));
+      const maxHr = computeMaxHeartRateFromAge(cleanAge);
       const next: AppSettings = {
         ...settingsRef.current,
         age: cleanAge,

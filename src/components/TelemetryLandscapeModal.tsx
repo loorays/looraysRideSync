@@ -67,6 +67,8 @@ export function TelemetryLandscapeModal({
   onSelectSeries,
   onClose,
 }: TelemetryLandscapeModalProps) {
+  const modalRootRef = useRef<HTMLDivElement | null>(null);
+  const tabsNavRef = useRef<HTMLElement | null>(null);
   const chartAreaRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState(() => ({
     vw: typeof window !== 'undefined' ? window.innerWidth : 1024,
@@ -115,8 +117,18 @@ export function TelemetryLandscapeModal({
     };
 
     handleResize();
-    const prevOverflow = document.body.style.overflow;
+    const html = document.documentElement;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
+    const prevBodyTouchAction = document.body.style.touchAction;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
     document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    document.body.style.touchAction = 'none';
 
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', handleResize);
@@ -130,12 +142,51 @@ export function TelemetryLandscapeModal({
       if (isNativeAndroid()) {
         void RideSyncNative.setStatusBarHidden({ hidden: false }).catch(() => undefined);
       }
-      document.body.style.overflow = prevOverflow;
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      document.body.style.overflow = prevBodyOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
+      document.body.style.touchAction = prevBodyTouchAction;
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [onClose, seriesId]);
+
+  useEffect(() => {
+    const modalEl = modalRootRef.current;
+    const chartEl = chartAreaRef.current;
+    if (!seriesId) return;
+
+    const handleModalTouchMove = (e: TouchEvent) => {
+      const navEl = tabsNavRef.current;
+      if (
+        navEl &&
+        e.target instanceof Node &&
+        navEl.contains(e.target) &&
+        navEl.scrollWidth > navEl.clientWidth
+      ) {
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    const handleChartTouchMove = (e: TouchEvent) => {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    modalEl?.addEventListener('touchmove', handleModalTouchMove, { passive: false });
+    chartEl?.addEventListener('touchmove', handleChartTouchMove, { passive: false });
+
+    return () => {
+      modalEl?.removeEventListener('touchmove', handleModalTouchMove);
+      chartEl?.removeEventListener('touchmove', handleChartTouchMove);
+    };
+  }, [seriesId]);
 
   const isPortrait = viewport.vh > viewport.vw;
   const cumDistances = useMemo(() => computeCumulativeDistances(points), [points]);
@@ -467,12 +518,12 @@ export function TelemetryLandscapeModal({
   const gradId = `landscape-telemetry-grad-${activeConfig.id}`;
 
   const outerPadX = isPortrait
-    ? Math.min(52, Math.max(38, Math.round(viewport.vw * 0.1)))
+    ? Math.min(92, Math.max(68, Math.round(viewport.vw * 0.18)))
     : Math.min(80, Math.max(52, Math.round(Math.min(viewport.vw, viewport.vh) * 0.09)));
 
   const outerPadY = isPortrait
-    ? Math.min(28, Math.max(18, Math.round(viewport.vw * 0.05)))
-    : Math.min(44, Math.max(24, Math.round(viewport.vh * 0.045)));
+    ? Math.min(36, Math.max(24, Math.round(viewport.vw * 0.065)))
+    : Math.min(60, Math.max(34, Math.round(viewport.vh * 0.075)));
 
   const containerStyle = isPortrait
     ? {
@@ -487,8 +538,9 @@ export function TelemetryLandscapeModal({
 
   return createPortal(
     <div
+      ref={modalRootRef}
       onClick={onClose}
-      className="fixed inset-0 z-[120] bg-slate-950/32 dark:bg-black/55 backdrop-blur-xl flex items-center justify-center overflow-hidden p-0"
+      className="fixed inset-0 z-[120] bg-slate-950/32 dark:bg-black/55 backdrop-blur-xl flex items-center justify-center overflow-hidden p-0 touch-none overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'zh' ? '横屏波形详情' : 'Landscape Telemetry Inspector'}
@@ -496,13 +548,13 @@ export function TelemetryLandscapeModal({
       <div
         style={containerStyle}
         onClick={(e) => e.stopPropagation()}
-        className={`flex flex-col shrink-0 bg-white/90 dark:bg-[#10151D]/88 backdrop-blur-2xl text-[#111827] dark:text-white border border-black/[0.08] dark:border-white/[0.1] shadow-[0_24px_70px_rgba(15,23,42,0.2)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)] overflow-hidden ${
-          isPortrait ? 'rounded-[28px] px-6 py-4' : 'rounded-[32px] px-10 py-5'
+        className={`flex flex-col shrink-0 bg-white/90 dark:bg-[#10151D]/88 backdrop-blur-2xl text-[#111827] dark:text-white border border-black/[0.08] dark:border-white/[0.1] shadow-[0_24px_70px_rgba(15,23,42,0.2)] dark:shadow-[0_28px_80px_rgba(0,0,0,0.6)] overflow-hidden touch-none overscroll-none ${
+          isPortrait ? 'rounded-[28px] px-6 py-5' : 'rounded-[32px] px-10 py-6'
         }`}
       >
         {/* Minimal Single Header Strip: Quiet Metric Tabs + Single Live Readout + Ghost Zoom/Close */}
         <header className="flex items-center justify-between gap-4 shrink-0 pb-2.5 border-b border-black/[0.06] dark:border-white/[0.07]">
-          <nav className="flex items-center gap-5 overflow-x-auto no-scrollbar">
+          <nav ref={tabsNavRef} className="flex items-center gap-5 overflow-x-auto no-scrollbar touch-pan-x">
             {availableSeries.map((cfg) => {
               const active = cfg.id === activeConfig.id;
               const label = lang === 'zh' ? cfg.titleZh : cfg.titleEn;
@@ -584,7 +636,7 @@ export function TelemetryLandscapeModal({
                   <svg
                     viewBox={`0 0 ${chartModel.w} ${chartModel.h}`}
                     preserveAspectRatio="none"
-                    className="w-full h-full overflow-visible"
+                    className="w-full h-full overflow-visible touch-none"
                   >
                     <defs>
                       <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">

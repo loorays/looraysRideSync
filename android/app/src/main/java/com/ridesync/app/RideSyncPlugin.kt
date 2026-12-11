@@ -427,14 +427,18 @@ class RideSyncPlugin : Plugin() {
         }
         hostActivity.runOnUiThread {
             try {
-                val window = hostActivity.window
-                val controller = WindowCompat.getInsetsController(window, window.decorView)
-                if (hidden) {
-                    controller.systemBarsBehavior =
-                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                if (hostActivity is MainActivity) {
+                    hostActivity.setStatusBarHiddenLocked(hidden)
                 } else {
-                    controller.show(WindowInsetsCompat.Type.statusBars())
+                    val window = hostActivity.window
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    if (hidden) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.statusBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.statusBars())
+                    }
                 }
                 call.resolve(JSObject().put("hidden", hidden))
             } catch (e: Exception) {

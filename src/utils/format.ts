@@ -211,3 +211,18 @@ export function computeRidingDaysSince(startDateStr: string | null | undefined):
   return Math.max(0, Math.round((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
 }
 
+export const DEFAULT_USER_AGE = 23;
+
+export function normalizeUserAge(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_USER_AGE;
+  const rounded = Math.round(value);
+  if (rounded < 10 || rounded > 100) return DEFAULT_USER_AGE;
+  return rounded;
+}
+
+export function computeMaxHeartRateFromAge(age: number | null | undefined): number {
+  const normalized = normalizeUserAge(age);
+  return Math.max(120, Math.min(210, 220 - normalized));
+}
+
+

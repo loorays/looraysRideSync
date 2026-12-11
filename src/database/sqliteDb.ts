@@ -1,6 +1,7 @@
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import type { AppSettings, ParsedFitData, RideRecord, UploadStatus } from '@/src/types/ride';
+import { DEFAULT_USER_AGE, normalizeUserAge } from '@/src/utils/format';
 
 const IDB_NAME = 'ridesync_sqlite_store';
 const IDB_STORE = 'sqlite_blobs';
@@ -378,7 +379,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showChineseName: true,
   cyclingStartDate: '2026-10-11',
   hasSeenLogoGuide: false,
-  age: null,
+  age: DEFAULT_USER_AGE,
   ftpWatts: null,
   maxHeartRateBpm: null,
   accentColor: null,
@@ -428,7 +429,11 @@ export async function loadAppSettings(): Promise<AppSettings> {
 
   try {
     const parsed = JSON.parse(String(res[0].values[0][0])) as Partial<AppSettings>;
-    let merged: AppSettings = { ...DEFAULT_SETTINGS, ...parsed };
+    let merged: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      age: normalizeUserAge(parsed.age),
+    };
 
     // Restore saved startup default profile automatically if current settings lost it
     if (

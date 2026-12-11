@@ -39,7 +39,7 @@ export function RideDetailSheet({
   athleteThresholds = {
     ftpWatts: 220,
     ftpSource: 'auto',
-    maxHeartRateBpm: 190,
+    maxHeartRateBpm: 197,
     maxHrSource: 'auto',
   },
   lang,

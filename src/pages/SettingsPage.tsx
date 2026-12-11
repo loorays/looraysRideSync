@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { HelpCircle, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,11 +8,14 @@ import type { Language, Translations } from '@/src/i18n/translations';
 import type { AppSettings, ThemeMode } from '@/src/types/ride';
 import type { AthleteThresholds } from '@/src/utils/rideAnalytics';
 import {
+  computeMaxHeartRateFromAge,
   computeRidingDaysSince,
   DEFAULT_CYCLING_START_DATE,
+  DEFAULT_USER_AGE,
   formatDateTime,
   formatFileSize,
   normalizeCyclingStartDate,
+  normalizeUserAge,
 } from '@/src/utils/format';
 
 const APP_VERSION = '1.2.4';
@@ -60,11 +63,12 @@ export function SettingsPage({
   const [nameError, setNameError] = useState(false);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [ageInput, setAgeInput] = useState(() =>
-    settings.age ? String(settings.age) : ''
-  );
+  const [showCyclingStartHint, setShowCyclingStartHint] = useState(false);
+  const resolvedAge = normalizeUserAge(settings.age);
+  const [ageInput, setAgeInput] = useState(() => String(resolvedAge));
   const [ageError, setAgeError] = useState(false);
   const datePickerRef = useRef<HTMLDivElement | null>(null);
+  const cyclingStartHintRef = useRef<HTMLDivElement | null>(null);
   const resolvedStartDate = normalizeCyclingStartDate(settings.cyclingStartDate);
   const ridingDaysPreview = computeRidingDaysSince(resolvedStartDate);
   const formattedStartDateLabel = (() => {
@@ -73,7 +77,7 @@ export function SettingsPage({
   })();
 
   useEffect(() => {
-    setAgeInput(settings.age ? String(settings.age) : '');
+    setAgeInput(String(normalizeUserAge(settings.age)));
     setAgeError(false);
   }, [settings.age]);
 
@@ -87,6 +91,27 @@ export function SettingsPage({
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [showDatePicker]);
+
+  useEffect(() => {
+    if (!showCyclingStartHint) return;
+    const handlePointerDownOutside = (e: PointerEvent) => {
+      if (
+        cyclingStartHintRef.current &&
+        !cyclingStartHintRef.current.contains(e.target as Node)
+      ) {
+        setShowCyclingStartHint(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowCyclingStartHint(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDownOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDownOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [showCyclingStartHint]);
 
   useEffect(() => {
     setPrefixInput(extractPrefix(settings.appName || 'looraysRideSync'));
@@ -113,14 +138,11 @@ export function SettingsPage({
     Number.isInteger(parsedAge) &&
     parsedAge >= 10 &&
     parsedAge <= 100;
-  const previewMaxHr = isAgeValid
-    ? Math.max(120, Math.min(210, 220 - parsedAge))
-    : settings.age
-    ? Math.max(120, Math.min(210, 220 - settings.age))
-    : null;
+  const previewMaxHr = computeMaxHeartRateFromAge(isAgeValid ? parsedAge : resolvedAge);
 
   const handleSaveAge = async () => {
     if (!ageInput.trim()) {
+      setAgeInput(String(DEFAULT_USER_AGE));
       setAgeError(false);
       await onUpdateAge(null);
       return;
@@ -256,14 +278,52 @@ export function SettingsPage({
               {t.settings.cyclingStartTitle}
             </h2>
           </div>
-          <span className="text-xs font-semibold text-[var(--accent)] tabular-nums shrink-0">
-            {t.settings.cyclingStartDaysPreview(ridingDaysPreview)}
-          </span>
-        </div>
 
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {t.settings.cyclingStartHint}
-        </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-xs font-semibold text-[var(--accent)] tabular-nums shrink-0">
+              {t.settings.cyclingStartDaysPreview(ridingDaysPreview)}
+            </span>
+
+            <div ref={cyclingStartHintRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowCyclingStartHint((prev) => !prev)}
+                aria-label={t.settings.cyclingStartTitle}
+                aria-haspopup="dialog"
+                aria-expanded={showCyclingStartHint}
+                className={`w-8 h-8 -mr-1 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  showCyclingStartHint
+                    ? 'bg-slate-100 dark:bg-slate-800 text-[var(--accent)]'
+                    : 'text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                <HelpCircle className="w-[17px] h-[17px]" strokeWidth={2} />
+              </button>
+
+              <AnimatePresence>
+                {showCyclingStartHint && (
+                  <motion.div
+                    role="dialog"
+                    aria-label={t.settings.cyclingStartTitle}
+                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute right-0 top-full mt-2 z-30 w-max max-w-[calc(100vw-3rem)] px-3.5 py-2.5 rounded-2xl bg-white/96 dark:bg-[#161B23]/96 backdrop-blur-xl border border-black/[0.07] dark:border-slate-700/80 shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.55)]"
+                  >
+                    <p
+                      className={`text-xs leading-relaxed text-slate-600 dark:text-slate-300 ${
+                        lang === 'zh' ? 'whitespace-nowrap' : 'sm:whitespace-nowrap'
+                      }`}
+                    >
+                      {t.settings.cyclingStartHint}
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
 
         <div ref={datePickerRef} className="relative flex items-center gap-2.5">
           <button
@@ -310,9 +370,7 @@ export function SettingsPage({
             {t.settings.ageTitle}
           </h2>
           <span className="text-xs font-semibold text-[var(--accent)] tabular-nums shrink-0">
-            {previewMaxHr !== null
-              ? t.settings.ageMaxHrPreview(previewMaxHr)
-              : t.settings.ageAutoPreview(athleteThresholds?.maxHeartRateBpm ?? 190)}
+            {t.settings.ageMaxHrPreview(previewMaxHr)}
           </span>
         </div>
 
@@ -354,17 +412,17 @@ export function SettingsPage({
             {lang === 'zh' ? '保存' : 'Save'}
           </button>
 
-          {settings.age !== null && settings.age !== undefined && (
+          {resolvedAge !== DEFAULT_USER_AGE && (
             <button
               type="button"
               onClick={() => {
-                setAgeInput('');
+                setAgeInput(String(DEFAULT_USER_AGE));
                 setAgeError(false);
                 void onUpdateAge(null);
               }}
               className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              {lang === 'zh' ? '自动' : 'Auto'}
+              {t.settings.ageReset}
             </button>
           )}
         </div>

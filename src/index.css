@@ -3,7 +3,7 @@
 
 @layer base {
   :root {
-    --font-unified: 'FZLanTingHeiS-R-GB', 'HarmonyOS Sans SC', 'MiSans', 'OPPO Sans', 'Source Han Sans SC', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'PingFang SC', system-ui, -apple-system, sans-serif;
+    --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
     --accent: #FC4C02;
     --accent-hover: #E34402;
     --accent-light: #FF6B2B;
@@ -15,31 +15,12 @@
 
   html,
   body {
-    font-family: var(--font-unified);
+    font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
   }
 
-  html[lang="zh-CN"] body,
-  html[lang="zh-CN"] button,
-  html[lang="zh-CN"] input,
-  html[lang="zh-CN"] select,
-  html[lang="zh-CN"] textarea {
-    font-family: var(--font-unified);
+  html[lang="zh-CN"] body {
     letter-spacing: 0.02em;
-  }
-
-  h1,
-  h2,
-  h3,
-  .font-display,
-  .font-mono {
-    font-family: var(--font-unified);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .ridesync-app:lang(zh) {
-    letter-spacing: 0.025em;
-    font-weight: 500;
   }
 }
 

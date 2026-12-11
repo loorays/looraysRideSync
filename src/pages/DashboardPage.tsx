@@ -210,7 +210,7 @@ export function DashboardPage({
   athleteThresholds = {
     ftpWatts: 220,
     ftpSource: 'auto',
-    maxHeartRateBpm: 190,
+    maxHeartRateBpm: 197,
     maxHrSource: 'auto',
   },
 }: DashboardPageProps) {
@@ -1015,14 +1015,23 @@ export function DashboardPage({
               <button
                 type="button"
                 onClick={() => onInspectRide(activeRide)}
-                style={{
-                  backgroundImage:
-                    'linear-gradient(to bottom, rgba(255,255,255,0.82), var(--accent-tint))',
-                }}
-                className="min-h-[34px] px-3.5 py-1.5 rounded-full dark:!bg-none dark:bg-slate-800/90 backdrop-blur-xl backdrop-saturate-150 border border-black/[0.06] dark:border-white/[0.08] ring-1 ring-inset ring-white/90 dark:ring-white/[0.06] shadow-[0_4px_14px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.95)] dark:shadow-none text-xs font-semibold text-[var(--accent)] inline-flex items-center justify-center gap-0.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 whitespace-nowrap"
+                aria-label={t.dashboard.fullData}
+                title={t.dashboard.fullData}
+                className="w-9 h-9 -mr-1 rounded-full text-[var(--accent)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer shrink-0"
               >
-                <span>{t.dashboard.fullData}</span>
-                <ChevronRight className="w-3.5 h-3.5" strokeWidth={2.2} />
+                <motion.span
+                  aria-hidden="true"
+                  animate={{ x: [0, 3.5, 0, 2.5, 0] }}
+                  transition={{
+                    duration: 1.5,
+                    repeat: Infinity,
+                    repeatDelay: 1.4,
+                    ease: 'easeInOut',
+                  }}
+                  className="inline-flex items-center justify-center"
+                >
+                  <ChevronRight className="w-5 h-5" strokeWidth={2.4} />
+                </motion.span>
               </button>
             </div>
 
