@@ -1,5 +1,51 @@
 export const DEFAULT_ACCENT_HEX = '#FC4C02';
 
+export interface AccentColorPreset {
+  hex: string;
+  zh: string;
+  en: string;
+}
+
+export const PRESET_ACCENT_COLORS: AccentColorPreset[] = [
+  { hex: '#FC4C02', zh: '烈焰橙', en: 'Blaze Orange' },
+  { hex: '#0EA5E9', zh: '晴空蓝', en: 'Sky Blue' },
+  { hex: '#10B981', zh: '翡翠绿', en: 'Emerald' },
+  { hex: '#2563EB', zh: '钴蓝', en: 'Cobalt' },
+  { hex: '#8B5CF6', zh: '电光紫', en: 'Violet' },
+  { hex: '#E11D48', zh: '玫红', en: 'Crimson' },
+];
+
+export const EXTENDED_ACCENT_COLORS: AccentColorPreset[] = [
+  // Row 1: Warm & Citrus
+  { hex: '#FC4C02', zh: '烈焰橙', en: 'Blaze Orange' },
+  { hex: '#EA580C', zh: '落日橙', en: 'Sunset' },
+  { hex: '#D97706', zh: '琥珀金', en: 'Amber' },
+  { hex: '#CA8A04', zh: '麦浪黄', en: 'Ochre' },
+  { hex: '#DC2626', zh: '赛道红', en: 'Race Red' },
+  { hex: '#E11D48', zh: '玫瑰红', en: 'Rose' },
+  // Row 2: Greens & Teals
+  { hex: '#65A30D', zh: '青柠绿', en: 'Lime' },
+  { hex: '#16A34A', zh: '森系绿', en: 'Forest' },
+  { hex: '#10B981', zh: '翡翠绿', en: 'Emerald' },
+  { hex: '#059669', zh: '松石绿', en: 'Jade' },
+  { hex: '#0D9488', zh: '青黛绿', en: 'Teal' },
+  { hex: '#0891B2', zh: '深海青', en: 'Cyan' },
+  // Row 3: Blues & Indigos
+  { hex: '#0EA5E9', zh: '晴空蓝', en: 'Sky' },
+  { hex: '#0284C7', zh: '蔚蓝', en: 'Azure' },
+  { hex: '#2563EB', zh: '钴蓝', en: 'Cobalt' },
+  { hex: '#1D4ED8', zh: '皇家蓝', en: 'Royal' },
+  { hex: '#4F46E5', zh: '靛蓝', en: 'Indigo' },
+  { hex: '#6366F1', zh: '星云蓝', en: 'Periwinkle' },
+  // Row 4: Purples, Berries & Slate
+  { hex: '#8B5CF6', zh: '电光紫', en: 'Violet' },
+  { hex: '#7C3AED', zh: '葡萄紫', en: 'Iris' },
+  { hex: '#9333EA', zh: '紫罗兰', en: 'Purple' },
+  { hex: '#C026D3', zh: '霓虹粉', en: 'Fuchsia' },
+  { hex: '#DB2777', zh: '浆果粉', en: 'Berry' },
+  { hex: '#334155', zh: '石墨灰', en: 'Graphite' },
+];
+
 export interface AccentTokens {
   accent: string;
   hover: string;

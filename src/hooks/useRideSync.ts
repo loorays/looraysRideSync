@@ -48,7 +48,11 @@ import {
   DEFAULT_USER_AGE,
   normalizeCyclingStartDate,
 } from '@/src/utils/format';
-import { applyAccentTokensToRoot, pickRandomAccentHex } from '@/src/utils/themeColor';
+import {
+  applyAccentTokensToRoot,
+  DEFAULT_ACCENT_HEX,
+  pickRandomAccentHex,
+} from '@/src/utils/themeColor';
 
 export interface ToastNotice {
   id: number;
@@ -944,6 +948,19 @@ export function useRideSync() {
     scheduleAccentPersist(next);
   }, [commitSettingsState, scheduleAccentPersist]);
 
+  const setAccentColor = useCallback(
+    async (hex: string | null) => {
+      const clean = hex?.trim().toUpperCase() ?? null;
+      const valid = clean && /^#[0-9A-F]{6}$/.test(clean) ? clean : null;
+      const resolved = valid === DEFAULT_ACCENT_HEX ? null : valid;
+      applyAccentTokensToRoot(resolved);
+      const next = { ...settingsRef.current, accentColor: resolved };
+      commitSettingsState(next);
+      scheduleAccentPersist(next);
+    },
+    [commitSettingsState, scheduleAccentPersist]
+  );
+
   const uploadAndGenerateCustomBike = useCallback(
     async (file: File) => {
       const lower = file.name.toLowerCase();
@@ -1206,6 +1223,7 @@ export function useRideSync() {
     markLogoGuideSeen,
     randomizeAccentColor,
     resetAccentColor,
+    setAccentColor,
     uploadAndGenerateCustomBike,
     updateCustomBikeOptions,
     setBikeHeroMode,

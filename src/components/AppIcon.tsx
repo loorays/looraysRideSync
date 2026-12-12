@@ -24,9 +24,11 @@ import {
   Search,
   Settings,
   Sun,
+  SwatchBook,
   Tag,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 
@@ -65,6 +67,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   deployed_code: Box,
   upload: Upload,
   bookmark_added: BookmarkCheck,
+  user: User,
+  swatch: SwatchBook,
 };
 
 export function AppIcon({ name, filled = false, className = 'text-[20px]' }: AppIconProps) {

@@ -17,7 +17,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.documentfile.provider.DocumentFile
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -419,7 +418,6 @@ class RideSyncPlugin : Plugin() {
 
     @PluginMethod
     fun setStatusBarHidden(call: PluginCall) {
-        val hidden = call.getBoolean("hidden", false) ?: false
         val hostActivity = activity
         if (hostActivity == null) {
             call.resolve(JSObject().put("hidden", false))
@@ -427,21 +425,11 @@ class RideSyncPlugin : Plugin() {
         }
         hostActivity.runOnUiThread {
             try {
-                if (hostActivity is MainActivity) {
-                    hostActivity.setStatusBarHiddenLocked(hidden)
-                } else {
-                    val window = hostActivity.window
-                    val controller = WindowCompat.getInsetsController(window, window.decorView)
-                    if (hidden) {
-                        controller.systemBarsBehavior =
-                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        controller.hide(WindowInsetsCompat.Type.statusBars())
-                    } else {
-                        controller.show(WindowInsetsCompat.Type.statusBars())
-                    }
-                }
-                call.resolve(JSObject().put("hidden", hidden))
-            } catch (e: Exception) {
+                val window = hostActivity.window
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.show(WindowInsetsCompat.Type.statusBars())
+                call.resolve(JSObject().put("hidden", false))
+            } catch (_: Exception) {
                 call.resolve(JSObject().put("hidden", false))
             }
         }

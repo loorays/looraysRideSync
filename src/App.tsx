@@ -67,6 +67,7 @@ export default function App() {
     updateUserAge,
     randomizeAccentColor,
     resetAccentColor,
+    setAccentColor,
     uploadAndGenerateCustomBike,
     updateCustomBikeOptions,
     setBikeHeroMode,
@@ -341,6 +342,7 @@ export default function App() {
                   lang={lang}
                   t={t}
                   onChangeTheme={(theme) => void updateTheme(theme)}
+                  onChangeAccentColor={(hex) => void setAccentColor(hex)}
                   onChangeLanguage={(language) => void updateLanguage(language)}
                   onUpdateAppName={(prefix) => updateAppName(prefix)}
                   onToggleShowChineseName={(enabled) => void toggleShowChineseName(enabled)}

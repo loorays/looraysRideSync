@@ -2,7 +2,6 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Language } from '@/src/i18n/translations';
-import { isNativeAndroid, RideSyncNative } from '@/src/services/sync/rideSyncBridge';
 import type { GpsPoint } from '@/src/types/ride';
 import {
   buildSmoothPath,
@@ -134,14 +133,7 @@ export function TelemetryLandscapeModal({
     window.addEventListener('orientationchange', handleResize);
     window.addEventListener('keydown', handleKeyDown);
 
-    if (isNativeAndroid()) {
-      void RideSyncNative.setStatusBarHidden({ hidden: true }).catch(() => undefined);
-    }
-
     return () => {
-      if (isNativeAndroid()) {
-        void RideSyncNative.setStatusBarHidden({ hidden: false }).catch(() => undefined);
-      }
       html.style.overflow = prevHtmlOverflow;
       html.style.overscrollBehavior = prevHtmlOverscroll;
       document.body.style.overflow = prevBodyOverflow;
@@ -540,7 +532,7 @@ export function TelemetryLandscapeModal({
     <div
       ref={modalRootRef}
       onClick={onClose}
-      className="fixed inset-0 z-[120] bg-slate-950/32 dark:bg-black/55 backdrop-blur-xl flex items-center justify-center overflow-hidden p-0 touch-none overscroll-none"
+      className="fixed inset-0 z-[120] bg-slate-950/32 dark:bg-black/55 backdrop-blur-xl flex items-center justify-center overflow-hidden pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] touch-none overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'zh' ? '横屏波形详情' : 'Landscape Telemetry Inspector'}
